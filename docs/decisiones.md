@@ -50,3 +50,28 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
 - **Estado intermedio:** los 8 imports de `javax.faces.bean` pasan a `jakarta.faces.bean`, el nombre que tuvieron en Faces 3.0 (Jakarta EE 9). Faces 4.0 eliminó ese paquete, así que esos 4 beans no compilan hasta la tarea 2.4, que los reemplaza por CDI (`jakarta.inject.Named` y `jakarta.enterprise.context`).
 - **Alternativa descartada:** dejar los 8 imports de `javax.faces.bean` sin tocar hasta la 2.4. Se descartó porque la tarea pide renombrar los 30 imports y comprobar que no queda `javax`. Así, el diff de la 2.4 muestra solo el cambio de modelo (beans de JSF a CDI) y no el cambio de nombre.
 - **Verificación (JDK 17, Maven 3.8.7):** `mvn -B clean package` sigue fallando, pero los errores bajan de 89 a 16. Todos son `package jakarta.faces.bean does not exist` y los símbolos `ManagedBean`, `RequestScoped` y `SessionScoped`, en `ConsultaArticulos`, `EdicionArticulo`, `Identificado` y `LoginJB`. Los 3 validadores, `FiltroAcceso` y `AccesoDatos` ya compilan contra la API de Jakarta EE 10.
+
+## D-005. Beans de JSF a CDI y `@Inject Identificado` en `LoginJB` (tarea 2.4)
+
+- **Qué había:** los 4 beans eran beans gestionados de JSF (`@ManagedBean(name="oX")` con el ámbito de `javax.faces.bean`). `LoginJB.login()` creaba el usuario identificado a mano y lo guardaba en la sesión con su nombre EL:
+
+  ```java
+  oIdentificado = new Identificado();
+  oIdentificado.setUsuario(oUsu);
+  HttpSession session = (HttpSession)facesContext.getExternalContext().getSession(false);
+  session.setAttribute("oIdentificado", oIdentificado);
+  ```
+
+  En JSF 2.1 esto funcionaba porque los beans de sesión de JSF se guardan como atributos de la sesión con su nombre. `#{oIdentificado}` encontraba el objeto nuevo y el menú y el catálogo mostraban al usuario identificado.
+- **Qué se cambió:**
+  - `@ManagedBean(name="oX")` → `@Named("oX")`, con el ámbito de `jakarta.enterprise.context` (`RequestScoped` o `SessionScoped`), según la tabla de `CLAUDE.md`. Se conservan los 4 nombres EL (`oConsArticulos`, `oEdicion`, `oIdentificado`, `oLogin`), así que las vistas no cambian.
+  - `LoginJB` recibe `Identificado` con `@Inject` y en las dos ramas del login hace solo `oIdentificado.setUsuario(oUsu)`. Se eliminaron el `new Identificado()`, el `getSession(false)` y el `setAttribute`, y también la variable `facesContext` de `login()`, que ya no se usaba. `logout()` no cambia: sigue invalidando la sesión y devolviendo `"index"`.
+- **Por qué:** `jakarta.faces.bean` no existe en Faces 4.0. Además, CDI guarda sus beans de sesión en su propio almacenamiento, no como atributo con el nombre EL. Si se hubiera dejado el `setAttribute`, el código compilaría, pero `#{oIdentificado}` seguiría resolviendo el bean CDI vacío: el login devolvería `"index"` y el usuario no quedaría identificado, sin ningún error (riesgo M1 del diagnóstico).
+- **Mismo resultado:** el valor que devuelve `login()` es el mismo en todos los casos: `"index"` si coincide como cliente o como usuario, `"failure"` si no coincide y `"error"` si hay una excepción. El estado de la sesión también es el mismo: tras un login correcto, `#{oIdentificado.usuario}` es el `Cliente` o el `Usuario` encontrado, y tras un login fallido no cambia. La diferencia es interna: antes se reemplazaba el objeto de la sesión por uno nuevo y ahora se modifica el bean de sesión existente, que solo guarda el usuario.
+- **Diferencia en un caso límite:** el original lanzaba `NullPointerException` (y devolvía `"error"`) si `getSession(false)` daba `null`. No ocurre en la práctica: con el guardado de estado en el servidor (el valor por omisión, `web.xml` no lo cambia) la sesión ya existe al enviar el formulario, y si caducó, JSF lanza `ViewExpiredException` antes de llegar a la acción. Con CDI el proxy de sesión la crea si hace falta.
+- **Consecuencia en código sin uso:** `FiltroAcceso.java:25` lee `session.getAttribute("oIdentificado")`, que con CDI siempre es `null`. El filtro no está declarado en `web.xml` y, por la decisión 3, se migra pero no se repara. Si algún día se activa, tendrá que inyectar `Identificado`.
+- **Alternativas descartadas:**
+  - Conservar el `setAttribute` con el nombre `oIdentificado`: no tiene efecto con CDI (ver arriba).
+  - Buscar el bean por programa (`CDI.current().select(Identificado.class)`): hace lo mismo que `@Inject` con más código, y `CLAUDE.md` pide `@Inject`.
+  - Mover la sesión a un nuevo ID tras el login (`changeSessionId`): corregiría la fijación de sesión, pero cambia el comportamiento. Queda fuera de la fase 2.
+- **Verificación:** con JDK 17, `mvn -B clean package` termina con exit 0 y `BUILD SUCCESS`, genera 14 clases con versión de bytecode 61 (Java 17) y empaqueta `target/proyectoUII.war`. Solo quedan los avisos de APIs obsoletas de `AccesoDatos` (tarea 2.8). Ni el despliegue ni el flujo de login se han ejecutado todavía: se verifican en la tarea 2.12 (flujos L de la matriz).
