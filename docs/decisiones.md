@@ -173,3 +173,33 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - Grafo de dependencias.
   - `docs/01-diagnostico.pdf` regenerado.
 - **Riesgo hasta la 2b.8:** si un JDK futuro desactiva la finalización (`--finalization=disabled` ya existe como opción desde JDK 18), una conexión que se pierda por una excepción no la cerraría este método. Podría cerrarla el limpiador interno del driver 42.7.15 (deducido del bytecode, no ejecutado); si no, quedaría abierta hasta que el servidor PostgreSQL la cierre. En JDK 17 y 21 con la configuración por omisión no ocurre.
+
+## D-011. Creación de `tiendasw` y carga de los scripts en LATIN1 (tarea 2.9)
+
+- **Qué había:** `creacion.sql` (ASCII, CRLF) no crea la base: la orden `CREATE DATABASE tiendasw ENCODING = 'LATIN1';` está dentro de un comentario, junto con el usuario y la contraseña. `llenado.sql` (CRLF) está codificado en ISO-8859-1: tiene 35 bytes acentuados (á, é, í, ñ, ó, ú) y no es UTF-8 válido. No había instrucciones de carga.
+- **Qué se hizo:** `docs/03-base-de-datos.md` con los pasos, sin modificar los scripts, que siguen en `Proyecto/script/`:
+  1. `CREATE DATABASE tiendasw ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0`.
+  2. `creacion.sql` como `postgres`, con `ON_ERROR_STOP`.
+  3. `llenado.sql` como `usrtiendasw` por TCP, con `PGCLIENTENCODING=LATIN1`.
+  4. Comprobación con `PGCLIENTENCODING=UTF8`.
+  5. Cómo rehacer la base y tabla de solución de problemas.
+- **Por qué:**
+  - Codificación de la base LATIN1: es la que indica el script de 2012. El driver JDBC conversa siempre en UTF-8 y el servidor convierte, así que la aplicación lee y escribe igual que con el original. Un carácter fuera de Latin-1 se rechazará, como en 2012.
+  - `TEMPLATE template0` y `LC_COLLATE`/`LC_CTYPE` `'C'`: sin ellos, la orden del comentario original falla en un clúster con configuración regional UTF-8, que es lo normal en Ubuntu y en la imagen de Docker. La configuración regional `C` no cambia el comportamiento, porque la aplicación no ordena ni compara texto en SQL (no hay `ORDER BY`, `LIKE`, `lower` ni `upper` en `src/main/java`).
+  - `PGCLIENTENCODING=LATIN1`: declara la codificación real del archivo para que el servidor la interprete bien, sin convertir ni editar el script.
+  - `llenado.sql` se carga con `usrtiendasw` por TCP: así se comprueba al mismo tiempo la contraseña, `pg_hba.conf` y los permisos que usará la aplicación. `creacion.sql` necesita `postgres`, porque crea el rol.
+  - Los archivos se pasan con `<` y no con `-f`: `postgres` no puede leer dentro de `/home/roberto` (permisos `drwxr-x---`).
+- **Lo que se conserva del original (fase 2):** el `INSERT` del cliente `opp` falla por clave foránea, porque el usuario se llama `opp026` (F8, se corrige en 2b.7). Los textos de varias líneas se guardan con `\r\n`, porque los saltos de línea CRLF quedan dentro de las cadenas. Cómo quedaban en 2012: no determinado.
+- **Alternativas descartadas:**
+  - Base en UTF-8 y carga con `PGCLIENTENCODING=LATIN1`: funcionaría, pero aceptaría caracteres que la base de 2012 rechazaba, así que cambia el comportamiento.
+  - Convertir `llenado.sql` a UTF-8 con `iconv`: la fase 2 no modifica los scripts y `Proyecto/` es de solo lectura.
+  - Configuración regional `es_ES.ISO-8859-1` o `es_MX.ISO-8859-1`: hay que generarla en el sistema operativo, no es portable y la aplicación no la necesita.
+  - Crear la base dentro de `creacion.sql`: obligaría a modificar el script.
+- **Verificación (2026-12-15):** en un contenedor desechable `postgres:16` (PostgreSQL 16.13, configuración regional `en_US.utf8`, publicado en `127.0.0.1:55432`), con el `psql` 16.15 de Ubuntu y las órdenes del documento. El clúster local no se tocó: no hay rol para `roberto` y `sudo` pide contraseña.
+  - 3.1 → `CREATE DATABASE`. Controles negativos: la orden del comentario de 2012 da `encoding "LATIN1" does not match locale "en_US.utf8"`, y sin `template0` da `new encoding (LATIN1) is incompatible with the encoding of the template database (UTF8)`.
+  - 3.2 → exit 0: 5 `CREATE TABLE`, 4 `ALTER TABLE`, 1 `CREATE ROLE` y 5 `GRANT`.
+  - 3.3 → 6 `INSERT 0 1` y el error esperado `violates foreign key constraint "fkcliente229643"`, `Key (clave)=(opp)`. Control negativo: con el cliente en UTF-8 fallan los 4 artículos (`invalid byte sequence for encoding "UTF8": 0xe1 ...`) y solo entran los 2 usuarios.
+  - 3.4 → `server_encoding` `LATIN1`; 4 artículos (`SW00001` `Ofimática`, existencia 4, 13, 0 y 10, todos con `bajalogica` 0), usuarios `admin` (0) y `opp026` (1), y 0 clientes. Los 35 caracteres acentuados del archivo están en la base, `tipo = 'Ofimática'` es verdadero y los 4 artículos tienen `\r\n` en `requisitoshw`.
+  - Al consultar con la salida redirigida, `psql` mostró `Ofim�tica`. La causa: si la salida no va a una terminal, `psql` usa la codificación del servidor. Los bytes guardados eran correctos (`4f66696de174696361`). Por eso el apartado 3.4 fija `PGCLIENTENCODING=UTF8`.
+  - JDBC con `postgresql-42.7.15` y JDK 17, como `usrtiendasw`: `client_encoding` `UTF8`, `tipo` de `SW00001` igual a `"Ofimática"` y 4 filas con `bajalogica = 0`. Tipos de columna: `precio` → `REAL`, `existencia` → `INTEGER`, `bajalogica` → `SMALLINT`, `fechasalida` → `DATE` y los textos → `VARCHAR`. Coinciden con los casos que `AccesoDatos.convierteAVector` convierte a `Float`, `Long`, `Integer` y `Date`, que son los que esperan los casts de `Articulo` (riesgo R5). Se prueba a fondo en la tarea 2.11.
+  - El contenedor se detuvo y se eliminó (`--rm`), y la contraseña temporal de `postgres` se borró.
