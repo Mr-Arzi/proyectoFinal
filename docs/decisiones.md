@@ -270,3 +270,22 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
     - Con `int4` convertido a `Integer` en lugar de `Long` fallan 8 pruebas: 1 aserción de tipo y 7 `ClassCastException` en los *casts* de `Articulo`, que es justo el riesgo R5.
     - Sin el día sumado en `modificar()` falla la prueba de F2.
   - Las copias se borraron.
+
+## D-014. Entorno de verificación y despliegue en GlassFish 7.1.1 (tarea 2.12a)
+
+- **Qué había:** en la máquina ya corría un GlassFish 7.1.1 del autor (`~/servidores/glassfish-7.1.1`, puertos 8080 y 4848), sin aplicaciones desplegadas, pero con **JDK 24**. El clúster PostgreSQL local no tenía la base `tiendasw` y el asistente no tiene `sudo`.
+- **Decisión del autor:** usar su servidor con JDK 17, en lugar de una segunda instalación en otros puertos o de hacerlo todo en Docker. El autor fijó `AS_JAVA="/usr/lib/jvm/java-17-openjdk-amd64"` en `glassfish/config/asenv.conf:51`, reinició el dominio y creó `tiendasw` con las órdenes de `docs/03-base-de-datos.md`. La verificación se divide en 2.12a (entorno y despliegue), 2.12b (flujos N, C, L y O) y 2.12c (flujos E y A), y los flujos se recorren con un script versionado en `herramientas/verificar_flujos.py`, que se reutilizará en la 2.13.
+- **Qué se hizo:**
+  - Se comprobó que el proceso del dominio corre con `/usr/lib/jvm/java-17-openjdk-amd64/bin/java`, y la cabecera `X-Powered-By` dice `Java/Ubuntu/17`.
+  - Se comprobó que la base coincide con lo que indica `docs/03`, apartado 3.4: LATIN1 con configuración regional `C`, 4 artículos con `Ofimática` correcto, los usuarios `admin` y `opp026`, y 0 clientes. Las instrucciones quedan probadas también en un Ubuntu real, no solo en Docker.
+  - Se construyó el WAR desde el commit `7cb77df` (`mvn -B clean verify`, JDK 17, 65 pruebas en verde) y se desplegó con `asadmin deploy target/proyectoUII.war`, con el nombre `proyectoUII` y la ruta `/proyectoUII`.
+  - El entorno, los comandos y la evidencia están en `docs/02-verificacion.md`, apartados 1 y 2. La matriz de 41 flujos queda en "Pendiente" para 2.12b y 2.12c.
+- **Por qué:** es la opción más parecida al entorno de la empresa (un GlassFish instalado, con JDK 17 y PostgreSQL nativo), y la aplicación usa `localhost:5432` sin cambiar el código.
+- **Alternativas descartadas** (propuestas al autor):
+  - Una segunda copia de GlassFish 7.1.1 en otros puertos: duplica la instalación.
+  - PostgreSQL y GlassFish en contenedores Docker: no se parece a una instalación normal y exige descargar la imagen `eclipse-temurin:17`.
+- **Efectos en el servidor del autor:**
+  - Queda desplegada la aplicación `proyectoUII`.
+  - Hubo un despliegue intermedio con el nombre `proyectoUII-7cb77df` (el de una copia del mismo WAR), que se retiró con `asadmin undeploy`.
+  - El cambio de `AS_JAVA` lo hizo el autor y no forma parte del repositorio.
+- **Zona horaria:** la JVM del servidor usa `America/Mexico_City` (UTC−6, sin horario de verano), sin `-Duser.timezone`. Afecta a los flujos con fechas (E-02, E-10 y E-14; riesgo R2), y así se registrará en la 2.12c.
