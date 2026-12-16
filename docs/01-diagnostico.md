@@ -395,3 +395,101 @@ En todos los casos hay una sesión de `admin` y se parte del catálogo (C-03).
    - **P1:** qué muestra Mojarra en *Development* ante mensajes sin `h:messages` y ante resultados sin vista.
    - **P2:** la página exacta de A-06.
    - **P3:** el contenido de la respuesta de A-04.
+
+## 11. Plan de migración
+
+### 11.1 Criterios
+
+- **Orden por prioridad:** primero lo que bloquea la compilación y el despliegue, después lo que garantiza el mismo comportamiento y al final las correcciones y la funcionalidad nueva. La regla es "primero migrar, después corregir" (decisión 1 de `CLAUDE.md`).
+- **Riesgo:**
+  - *Alto:* puede romper un flujo sin dar error, o depende de algo que aún no se ha ejecutado.
+  - *Medio:* error visible que se detecta al compilar o al probar.
+  - *Bajo:* cambio mecánico y fácil de verificar.
+- **Esfuerzo:** horas de una persona, incluida la verificación y el registro en `docs/decisiones.md`. Son estimaciones y no incluyen esperas por revisión.
+- **Cada paso es una tarea con su propio commit,** según el protocolo de `CLAUDE.md`.
+
+### 11.2 Entorno disponible (comprobado el 2026-12-15)
+
+| Recurso | Estado |
+|---|---|
+| JDK | 17.0.21 en `/usr/lib/jvm/java-17-openjdk-amd64` y 21 en `/usr/lib/jvm/java-21-openjdk-amd64`. **El JDK por omisión es Oracle 24.0.1**: hay que fijar `JAVA_HOME` |
+| Maven | 3.8.7 (hoy corre con JDK 24) |
+| PostgreSQL | Servidor 16, clúster `main` activo en el puerto 5432; cliente `psql` disponible |
+| Docker | 29.9.2, demonio activo |
+| GlassFish | `glassfish-7.1.1.zip` y `glassfish-8.0.5.zip` en `~/Descargas`. Hay una instalación en `/opt/glassfish/glassfish8`, pero su versión no se pudo leer (sin permiso) |
+
+### 11.3 Pasos
+
+| ID | Paso | Depende de | Riesgo | Horas |
+|---|---|---|---|---|
+| **Fase 1: diagnóstico** | | | | |
+| 1.5 | Convertir el diagnóstico a PDF y revisar las tablas | 1.4 | Bajo | 1.5 |
+| **Fase 2: migración** (rama `develop`) | | | | |
+| 2.1 | Estructura Maven con `git mv` | 1.5 | Bajo | 0.5 |
+| 2.2 | `pom.xml`: `war`, `release 17`, UTF-8, `jakarta.jakartaee-web-api` 10.0.0 `provided`, `postgresql` 42.7.x `runtime` y `finalName`. Fijar `JAVA_HOME` en 17 | 2.1 | Medio: versiones y JDK por omisión 24 | 2 |
+| 2.3 | 30 imports `javax` a `jakarta` y 2 referencias en `web.xml` | 2.2 | Bajo | 1 |
+| 2.4 | Beans a CDI (`@Named` + ámbito) y `@Inject Identificado` en `LoginJB` | 2.3 | **Alto**: el login puede fallar sin dar error (M1) | 3 |
+| 2.5 | `Serializable` en `Usuario`, `Articulo` y los beans de sesión | 2.4 | Bajo | 0.5 |
+| 2.6 | `web.xml` 6.0, `beans.xml` (`annotated`) y `glassfish-web.xml` en lugar de `context.xml` | 2.3 | Medio | 1.5 |
+| 2.7 | Namespaces `jakarta.*` en las 16 vistas y plantillas | 2.2 | Bajo (conservar LF o CRLF según el archivo) | 1 |
+| 2.8 | APIs obsoletas en `AccesoDatos`; decidir la alternativa a `finalize()` | 2.2 | Medio: cambia cuándo se cierra la conexión | 1.5 |
+| 2.9 | Instrucciones para crear `tiendasw` en LATIN1 y cargar los scripts (`client_encoding`) | — | Medio: codificación; el `INSERT` de `opp` falla de forma esperada | 1.5 |
+| 2.10 | JUnit 5 para los 3 validadores, documentando el comportamiento actual de `ValidarFechaSalida` | 2.4 | Bajo | 3 |
+| 2.11 | Pruebas de integración de acceso a datos (decidir entre PostgreSQL local y Testcontainers) | 2.8, 2.9 | Medio: correspondencia de tipos de `pgjdbc` 42 | 5 |
+| 2.12 | Desplegar en GlassFish 7.1.1 con JDK 17 y verificar los 41 flujos en `docs/02-verificacion.md` | 2.4 a 2.11 | **Alto**: primera ejecución real (fechas, JSTL, mensajes P1 a P3) | 8 |
+| 2.13 | Repetir el despliegue en GlassFish 8.0.5 con JDK 21 | 2.12 | Medio | 3 |
+| | *Subtotal de la fase 2. Etiqueta `v2.0-jakarta`* | | | *31.5* |
+| **Fase 2b: correcciones** (una tarea y un commit `fix` cada una) | | | | |
+| 2b.1 | `PreparedStatement` en `Articulo` (listar, buscar, alta, cambio, baja); requiere métodos parametrizados en `AccesoDatos` | 2.11, `v2.0-jakarta` | Medio: no alterar los tipos devueltos | 4 |
+| 2b.2 | `PreparedStatement` en el login (`Usuario` y `Cliente`) | 2b.1 | Bajo | 1.5 |
+| 2b.3 | `almacena()` verifica el rol de administrador | 2.4 | Bajo | 1 |
+| 2b.4 | `YYYY` a `yyyy` y fecha del cambio sin el día sumado (unificar la zona horaria) | 2.12 | Medio: depende de la zona horaria | 2 |
+| 2b.5 | `oEdicion` no conserva el artículo anterior | 2.12 | Medio: estado de sesión | 1.5 |
+| 2b.6 | Existencia 0 y condiciones mal escritas en `Articulo` | 2b.1 | Bajo | 1 |
+| 2b.7 | Script: cliente `opp026` válido e índices | 2.9 | Bajo | 1.5 |
+| | *Subtotal de la fase 2b* | | | *12.5* |
+| **Fase 3: filtrado y paginación** (rama `feature/filtrado-paginacion`) | | | | |
+| 3.1 | Diseño: campos de filtro (de `articulo`), consultas, estado de la página y archivos afectados, para tu aprobación | 2b.1 | Medio | 2 |
+| 3.2 | Consultas parametrizadas: conteo y página con `LIMIT`/`OFFSET`, orden estable, `bajalogica=0` y escape de `%`, `_` y `'` | 3.1 | Medio | 4 |
+| 3.3 | `ConsultaArticulos`: filtro, página, tamaño configurable, vuelta a la página 1 al filtrar y página fuera de rango sin error | 3.2 | Medio: el bean es de petición, así que el estado viaja en la petición | 3 |
+| 3.4 | `consultarCatalogo.xhtml`: formulario de filtro, total, paginador y mensaje "sin resultados", con la plantilla y los estilos existentes | 3.3 | Bajo | 3 |
+| 3.5 | Pruebas: sin filtro, con filtro, combinación, sin resultados, primera y última página, y caracteres especiales | 3.2 a 3.4 | Medio | 5 |
+| 3.6 | Verificación desplegada y unión a `develop` | 3.5 | Bajo | 1.5 |
+| | *Subtotal de la fase 3. Etiqueta `v2.1`* | | | *18.5* |
+| **Fase 4: documentación** | | | | |
+| 4.1 | `README.md`, probando las instrucciones desde cero | 3.6 | Medio: debe funcionar en un entorno limpio | 4 |
+| 4.2 | `CHANGELOG.md` (v1.0, v2.0 y v2.1) | 3.6 | Bajo | 1.5 |
+| 4.3 | `docs/resumen-presentacion.md` | 4.1, 4.2 | Bajo | 3 |
+| | *Subtotal de la fase 4* | | | *8.5* |
+| | **Total restante** | | | **72.5** |
+
+### 11.4 Dependencias y estado de compilación
+
+```
+1.5 → 2.1 → 2.2 ─┬→ 2.3 ─┬→ 2.4 → 2.5 ─┐
+                 │       └→ 2.6 ───────┤
+                 ├→ 2.7 ───────────────┤
+                 └→ 2.8 ─┐             ├→ 2.10 ─┐
+           2.9 ──────────┴→ 2.11 ──────┴────────┴→ 2.12 → 2.13 → [v2.0-jakarta]
+[v2.0-jakarta] → 2b.1 → 2b.2, 2b.6     2b.3, 2b.4, 2b.5, 2b.7 (independientes)
+2b.1 → 3.1 → 3.2 → 3.3 → 3.4 → 3.5 → 3.6 → [v2.1] → 4.1, 4.2 → 4.3
+```
+
+- **Ruta crítica:** 2.1 → 2.2 → 2.3 → 2.4 → 2.12 → 2b.1 → fase 3.
+- **El proyecto deja de compilar** con 2.2, porque el `pom.xml` usa la API Jakarta y el código todavía importa `javax`. Sigue sin compilar en 2.3, porque `javax.faces.bean` no tiene equivalente en `jakarta.faces`, y **vuelve a compilar al terminar 2.4**.
+- Hasta 2.12 no hay ninguna ejecución real. Los riesgos marcados como "alto" solo se cierran allí.
+- Las tareas 2.10 y 2.11 aportan la red de seguridad que necesitan 2b.1 y la fase 3.
+
+### 11.5 Riesgos principales y mitigación
+
+| # | Riesgo | Mitigación |
+|---|---|---|
+| R1 | El login con CDI no conserva al usuario identificado (M1) | `@Inject` en 2.4; verificar L-01, L-10, O-01 y C-03 en 2.12 |
+| R2 | Las fechas dependen de la zona horaria (E-02, E-10) | Fijar y registrar la zona de la JVM en 2.12; corregir en 2b.4 |
+| R3 | Diferencias entre Mojarra 2.1 y 4.0 con JSTL dentro de tablas y mensajes sin `h:messages` (M9, P1) | Verificar C-01, C-02 y los flujos de error en 2.12 |
+| R4 | GlassFish no aporta JSTL, o `jakarta.tags.core` no se resuelve | Comprobarlo en el primer despliegue (2.12); si falta, declarar la implementación con el alcance correcto |
+| R5 | `pgjdbc` 42 devuelve otro tipo y los *casts* de `Articulo` fallan | Pruebas de integración en 2.11, antes del despliegue |
+| R6 | Codificación LATIN1 y acentos mal cargados | Instrucciones de 2.9 y una prueba con texto acentuado en 2.11 |
+| R7 | Maven compila con JDK 24 en lugar de 17 | `JAVA_HOME` explícito y `release 17` en 2.2; registrar `mvn -v` en cada verificación |
+| R8 | Los flujos de cliente (C-04) no se pueden probar con los datos originales | Marcarlos como "no alcanzable" en la fase 2; probarlos después de 2b.7 |
+| R9 | Diffs contaminados por cambios de final de línea | Editar conservando el final de línea de cada archivo y revisar `git diff --stat` antes de cada commit |
