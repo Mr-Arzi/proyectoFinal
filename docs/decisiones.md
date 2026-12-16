@@ -289,3 +289,24 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - Hubo un despliegue intermedio con el nombre `proyectoUII-7cb77df` (el de una copia del mismo WAR), que se retiró con `asadmin undeploy`.
   - El cambio de `AS_JAVA` lo hizo el autor y no forma parte del repositorio.
 - **Zona horaria:** la JVM del servidor usa `America/Mexico_City` (UTC−6, sin horario de verano), sin `-Duser.timezone`. Afecta a los flujos con fechas (E-02, E-10 y E-14; riesgo R2), y así se registrará en la 2.12c.
+
+## D-015. Verificación de los flujos N, C, L y O, y diferencias D1 y D2 (tarea 2.12b)
+
+- **Qué se hizo:**
+  - `herramientas/verificar_flujos.py`: script en Python 3, solo con la biblioteca estándar (`urllib`, `html.parser`) y `psql`. Recorre los flujos como un navegador: pide la página, lee el formulario de Faces (campos, `jakarta.faces.ViewState` y botón, o el `mojarra.cljs` de un `h:commandLink`) y lo envía con las cookies de su propia sesión. Compara lo observado con el resultado esperado y escribe una tabla Markdown.
+  - Se ejecutó contra el entorno E1 y los resultados están en `docs/02-verificacion.md` (apartados 3 a 6).
+- **Por qué un script y no a mano:** la verificación se puede repetir igual en la 2.13 (GlassFish 8.0.5 con JDK 21) y después de cada corrección. Al no tener dependencias, funciona en cualquier máquina con Python 3. Se envía `Accept-Language: es-MX`, como un navegador en México.
+- **Cambio temporal en la base del autor:** C-02 necesita un artículo con fecha futura. El script cambia `SW00004` a una fecha futura con `psql` como `usrtiendasw`, comprueba la leyenda y restaura la fecha original en un `finally`. Se comprobó después que `SW00004` volvió a `2010-07-21`.
+- **Resultados:** 14 coinciden, 3 difieren, 1 no es alcanzable (C-04, ningún cliente puede iniciar sesión con los datos del script, F8) y 2 quedan para la 2.12c (C-05 y L-09, base caída).
+- **Deducciones corregidas (P1 y otras):**
+  - Los mensajes sin `h:messages` sí se ven en *Development*: Mojarra añade la lista "Unhandled Messages".
+  - Un login fallido muestra el mensaje de navegación sin coincidencia, con `{1}` y `{2}` sin sustituir.
+  - El precio sale con la región de la JVM (`es_ES`) y no depende del navegador.
+  - En la primera respuesta, las URL llevan `;jsessionid`.
+  - `rendered` en `f:validateLength` deja 2 entradas `SEVERE` en `server.log`.
+  - Se comprobó en el `jsf-impl.jar` de Mojarra 2.1.1 del original que esos mecanismos ya existían (`RenderKitUtils`, `NavigationHandlerImpl`, `Messages_es.properties` y `MetaRulesetImpl`), así que coinciden con el original y lo que se corrige es la deducción del diagnóstico.
+- **Diferencias reales causadas por la migración:**
+  - **D1:** las imágenes con ruta relativa (25 referencias en 9 vistas y plantillas) responden 500 cuando la página se pide bajo `/faces/`, porque Faces 4.0 ya no tiene la estrategia JSP de Mojarra 2.1, que reenviaba esas rutas al recurso real (`JspViewHandlingStrategy.handlesViewId` devuelve siempre `true` en 2.1.1). Afecta a C-01, C-03 y a todas las páginas bajo `/faces/`.
+  - **D2:** tras el logout, la página de esa misma respuesta sigue mostrando "Logout" y "Bienvenido admin", porque el contexto de sesión de CDI no se destruye hasta el final de la petición (consecuencia de la tarea 2.4). La petición siguiente ya está bien.
+  - Se proponen como tareas de corrección de la fase 2, pendientes de la decisión del autor.
+- **Ajustes del script durante la tarea**, que no cambian el resultado esperado: quitar el `;jsessionid` al comparar URL, aceptar `mojarra.cljs` (Faces 4) además de `jsfcljs`, resolver las imágenes relativas a la URL de la página y comprobar que se sirven, y leer la lista de mensajes de *Development* en lugar de buscar textos sueltos.
