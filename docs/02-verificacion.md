@@ -132,7 +132,7 @@ La tabla muestra la ejecución 3 (y la 4 para C-05 y L-09). Resultado final de l
 ## 6. Cómo repetir la verificación
 
 ```bash
-# Todos los flujos salvo la base caída (la base debe estar como la deja docs/03)
+# Todos los flujos salvo la base caída, incluido el grupo F de la v2.1 (la base debe estar como la deja docs/03)
 python3 herramientas/verificar_flujos.py --base http://localhost:8080/proyectoUII \
     --registro ~/servidores/glassfish-7.1.1/glassfish7/glassfish/domains/domain1/logs/server.log
 # Con PostgreSQL detenido (sudo systemctl stop postgresql): C-05 y L-09
@@ -145,3 +145,27 @@ python3 herramientas/verificar_flujos.py --base-caida
 - **`--base-caida`:** solo ejecuta C-05 y L-09, después de comprobar que PostgreSQL no responde.
 - **Fechas esperadas (E-02, E-10, E-13):** están calculadas para el entorno E1 (región `es_ES` y JVM en UTC−6).
 - **Código de salida:** 1 si algún flujo difiere.
+
+## 7. Funcionalidad nueva (v2.1): filtro y paginación del catálogo
+
+Rama `feature/filtrado-paginacion` (tareas 3.1 a 3.4). Entorno E1 con el WAR construido desde el contenido del commit `6c9f7ba` (`mvn -B clean verify`: 49 pruebas unitarias y 40 de integración, 0 fallos) y desplegado con `asadmin deploy --force=true`. Los flujos F no vienen del diagnóstico: el resultado esperado es el diseño aprobado por el autor (`docs/decisiones.md`, D-022 a D-024).
+
+| ID | Flujo | Estado | Resultado observado | Fecha |
+|---|---|---|---|---|
+| F-01 | Catálogo sin filtro | Coincide | sin filtro, tamaño 5 por omisión → ['SW00001', 'SW00002', 'SW00003', 'SW00004']; "Artículos encontrados: 4. Página 1 de 1"; Anterior desactivado, Siguiente desactivado; orden por clave | 2026-12-15 |
+| F-02 | Filtrar por nombre, marca o categoría | Coincide | formulario: nombre "OFFICE" → ['SW00001']; marca "micro" → ['SW00001', 'SW00002']; categoría "desarrollo" → ['SW00003'] (contiene, sin distinguir mayúsculas) | 2026-12-15 |
+| F-03 | Combinar filtros | Coincide | nombre "windows" + marca "microsoft" → ['SW00002']; nombre "windows" + marca "autodesk" → ninguno (los filtros se combinan con AND) | 2026-12-15 |
+| F-04 | Filtro sin resultados | Coincide | nombre "zzz" → ninguno; "Artículos encontrados: 0. Página 1 de 1"; Anterior desactivado, Siguiente desactivado; "No hay artículos que coincidan" | 2026-12-15 |
+| F-05 | Recorrer las páginas (tamaño 2) | Coincide | tamaño 2: primera página ['SW00001', 'SW00002'] (solo Siguiente); Siguiente → última ['SW00003', 'SW00004'] (solo Anterior); Anterior → ['SW00001', 'SW00002'] | 2026-12-15 |
+| F-06 | Página fuera de rango y tamaño no permitido | Coincide | ?pagina=99 → página 2 (última); ?pagina=abc → página 1; ?tam=3 (no permitido) → tamaño 5; sin errores ni mensajes | 2026-12-15 |
+| F-07 | Cambiar el filtro vuelve a la página 1 | Coincide | desde la página 2 (tamaño 2), filtrar por marca "micro" → página 1 (el formulario no envía "pagina") | 2026-12-15 |
+| F-08 | Caracteres especiales (%, _, ', \, acentos) y escape | Coincide | nombre % _ ' x' or '1'='1 \ → 0 resultados cada uno, sin error (se buscan tal cual: ningún nombre los contiene); categoría "ofimática" → ['SW00001']; <b>"x vuelve escapado en el campo | 2026-12-15 |
+| F-09 | Solo artículos activos (bajalogica = 0) | Coincide | con SW00002 dado de baja (cambio temporal, restaurado a 0): total 3, primera página de 2 → ['SW00001', 'SW00003']; nombre "windows" → ninguno | 2026-12-15 |
+| F-10 | Permisos y postback con filtro | Coincide | sin sesión, con filtro: sin botones de edición; admin con filtro (nombre windows, marca micro): Modificar en la fila 1 abre SW00002 (los campos ocultos llevan el filtro en el postback) | 2026-12-15 |
+
+**Ejecución 5** (tarea 3.4, `python3 herramientas/verificar_flujos.py --registro …/server.log`, todos los grupos N, C, L, O, E, A y F): **48 coinciden, 0 difieren, 1 no alcanzable (C-04)**, código de salida 0. En `server.log` solo están las 2 entradas `FATAL` de A-06. Así que la funcionalidad nueva no cambia ningún flujo de la matriz original. La única adaptación del script es que C-01 ("sin botones") mira ahora solo el formulario `articulos`, porque el formulario público de filtro tiene el botón "Filtrar".
+
+**Notas:**
+- **Con la base caída** (C-05 y L-09) no se volvió a ejecutar en esta tarea: habría que detener PostgreSQL otra vez. El comportamiento con la base caída está cubierto por la prueba unitaria `conLaBaseCaidaLaListaEsNullYNoSeMuestraElAviso` (lista en `null`, sin aviso ni paginador) y por la condición `rendered="#{oConsArticulos.consultaCorrecta}"` de la vista.
+- **Datos:** la tabla `articulo` queda con los mismos datos que al empezar (volcado ordenado con el mismo md5 `b09e1af7…`). El orden físico cambia por el `UPDATE` que restaura F-09; el catálogo ya no depende de él porque ordena por clave.
+- **Limitación documentada:** las mayúsculas acentuadas no se igualan (`OFIMÁTICA` no encuentra `Ofimática`), por la configuración regional `C` de la base LATIN1 (D-022, prueba `lasMayusculasAcentuadasNoSeIgualan`).

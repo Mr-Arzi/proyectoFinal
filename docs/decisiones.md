@@ -516,3 +516,21 @@ Funcionalidad nueva de la fase 3. En el `CHANGELOG.md` va en v2.1, bajo "Agregad
     - `?tam=10`: el `select` marca el 10.
   - **Postback en una página filtrada** (`nombre=windows&marca=micro&tam=2`): el formulario `articulos` lleva los campos ocultos con esos valores y "Modificar" en la fila 1 abre SW00002, el artículo de esa fila.
   - **Matriz completa** con el script sin cambios: 37 coinciden, 1 no alcanzable y 1 difiere. C-01 exige "sin botones" y ahora encuentra el botón público "Filtrar"; es el cambio buscado, no una regresión. El script se ajusta en la 3.4, junto con los flujos nuevos del filtro.
+
+## D-025. Verificación desplegada del filtro y la paginación (tarea 3.4)
+
+- **Qué se hizo:**
+  - **Grupo F nuevo** en `herramientas/verificar_flujos.py`, con 10 flujos:
+    - Sin filtro; filtro por cada campo; combinación con `AND`; sin resultados.
+    - Recorrer las páginas; página fuera de rango y tamaño no permitido; cambiar el filtro vuelve a la página 1.
+    - `%`, `_`, `'`, inyección, `\` y acentos, más el escape de HTML.
+    - Solo artículos activos.
+    - Permisos y *postback* con filtro.
+  - Los flujos F envían el formulario GET como el navegador (sus cuatro campos, sin `pagina`) y siguen los enlaces del paginador.
+  - **Resultados:** en `docs/02-verificacion.md`, apartado 7. La ejecución 5 (todos los grupos) dio 48 coinciden, 0 difieren y 1 no alcanzable.
+- **Ajustes del script:**
+  - **C-01:** "sin botones" mira solo el formulario `articulos`. El formulario de filtro es público y tiene su botón "Filtrar" por diseño (D-024).
+  - **Restauración tras los flujos E:** la tabla `articulo` se restaura en cuanto terminan, antes de A y F. En la primera ejecución se restauraba al final y F-01, F-05, F-06 y F-09 vieron los cambios de E-02 (alta de `PRU0001`) y E-15 (baja de SW00004). Era un fallo del script, no de la aplicación: los F con filtro no se vieron afectados, y con la restauración en su sitio los 10 coinciden.
+  - **F-09:** da de baja SW00002 de forma temporal con `psql` y lo restaura en un `finally`, como C-02.
+- **Observación:** tras la ejecución, la tabla `articulo` tiene los mismos datos que al principio (volcado ordenado con el mismo md5), pero otro orden físico por el `UPDATE` de F-09. `buscarTodos()` no tiene `ORDER BY` y habría devuelto otro orden; el catálogo ya no depende de eso porque `buscarPagina()` ordena por clave.
+- **No ejecutado en esta tarea:** C-05 y L-09 con la base caída, porque exige detener PostgreSQL. Quedan cubiertos por la prueba unitaria `conLaBaseCaidaLaListaEsNullYNoSeMuestraElAviso` y por el `rendered` del bloque de paginación. Si el autor lo pide, se repiten con `--base-caida`.
