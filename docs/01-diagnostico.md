@@ -306,3 +306,92 @@ Severidad: **alta** si impide la migración, rompe una función o es una vulnera
 - La versión de PostgreSQL y la zona horaria del servidor original (F2).
 - Si las clases de `build/` corresponden exactamente a los fuentes. Las vistas sí coinciden.
 - Qué muestra Mojarra en *Development* cuando no hay vista de destino ni `h:messages` (F6).
+
+## 10. Matriz de flujos
+
+La matriz describe el comportamiento **del original**, incluidos sus errores. Es la referencia del criterio "mismo comportamiento" de la fase 2: la versión migrada debe producir exactamente estos resultados, y se comparará en `docs/02-verificacion.md` (tareas 2.12 y 2.13).
+
+**Origen de cada resultado:** todos son **deducidos del código**. El original no se ejecutó, como permite la decisión 5 de `CLAUDE.md`. Si más adelante se ejecuta algún flujo, se marcará "ejecutado" con su fecha y entorno.
+
+### 10.1 Condiciones de partida
+
+- La base `tiendasw` está cargada con `creacion.sql` y `llenado.sql` sin cambios. Eso deja 4 artículos activos (SW00001 a SW00004) y 2 usuarios: `admin` (`tipo=0`) y `opp026` (`tipo=1`, sin fila en `cliente`).
+- La URL base es `http://<servidor>/proyectoUII/` y las vistas se piden bajo `/faces/`.
+- La navegación de JSF es por *forward*: después de una acción, la barra de direcciones conserva la URL de la página anterior.
+- **No hay `h:messages` en ninguna vista.** Donde la matriz dice "sin mensaje visible", el mensaje existe en el `FacesContext` pero no se dibuja. Si Mojarra en *Development* llega a mostrar algo se comprobará al ejecutar (pendiente P1).
+- La fecha del sistema influye en el catálogo (`isPublicado`). Los resultados están calculados para 2026, cuando todas las fechas del script ya pasaron.
+
+### 10.2 Navegación y catálogo (público)
+
+| ID | Pantalla | Acción | Entrada | Resultado esperado | Origen |
+|---|---|---|---|---|---|
+| N-01 | — | Abrir la aplicación | `GET /proyectoUII/` | Página de bienvenida `faces/index.xhtml` (`web.xml:22`) con `plantillaIndex`. El menú muestra "Inicio", "Consultar catálogo" y "Login" | Deducido |
+| N-02 | Menú | "Consultar catálogo" | — | `GET` a `consultarCatalogo.xhtml` (`h:link`, `menu.xhtml:21`) | Deducido |
+| N-03 | Menú | "Login" (sin sesión) | — | `GET` a `login.xhtml` (`menu.xhtml:25`) | Deducido |
+| C-01 | Catálogo | Ver sin sesión | — | Lista de los artículos con `bajalogica=0`: los 4 del script, **sin orden definido** (la consulta no tiene `ORDER BY`, `Articulo.java:55-57`). Cada fila muestra la imagen `imagenes/<imagen>.jpg`, la clave, el nombre, la marca, la categoría, el precio en moneda con `$`, la existencia, la fecha `aaaa-MM-dd` y los requisitos y la descripción. **Sin botones** | Deducido |
+| C-02 | Catálogo | Ver un artículo con fecha futura | Artículo con `fechasalida` posterior a hoy | Leyenda roja "El producto aún no sale a la venta" (`consultarCatalogo.xhtml:49`). Con los datos del script, en 2026 no aparece en ningún artículo | Deducido |
+| C-03 | Catálogo | Ver como administrador | Sesión de `admin` | Igual que C-01, más los botones "Modificar" y "Eliminar" en cada fila y el botón "Agregar" al final (`:67-79, 98-100`) | Deducido |
+| C-04 | Catálogo | Ver como cliente | Sesión de cliente | Campo "Cantidad", casilla y texto "Agregar al carrito" o "Apartar" en cada fila, y botón "Enviar" sin acción (`:55-66, 96`). **No se puede alcanzar con los datos del script** (ver L-03) | Deducido |
+| C-05 | Catálogo | Ver con la base caída | PostgreSQL detenido | `getLista()` captura la excepción y devuelve `null` (`ConsultaArticulos.java:17-21`): tabla vacía, sin mensaje y con la traza en el registro | Deducido |
+
+### 10.3 Inicio y cierre de sesión
+
+| ID | Pantalla | Acción | Entrada | Resultado esperado | Origen |
+|---|---|---|---|---|---|
+| L-01 | Login | Iniciar sesión como administrador | `admin` / `123456` | Primero falla la búsqueda como cliente y luego encuentra al usuario con `tipo=0`. Se dibuja `index` y el menú muestra "Logout" y "Bienvenido admin" (`menu.xhtml:29-31`) | Deducido |
+| L-02 | Login | Contraseña incorrecta | `admin` / `654321` | Resultado `failure` sin vista: se queda en `login` con el usuario escrito y la contraseña vacía, **sin mensaje visible** | Deducido |
+| L-03 | Login | Iniciar sesión como cliente del script | `opp026` / `123456` | Igual que L-02: `opp026` no tiene fila en `cliente` y no es `tipo=0` [B4] | Deducido |
+| L-04 | Login | Usuario inexistente | `nadie1` / `123456` | Igual que L-02 | Deducido |
+| L-05 | Login | Validación: campos vacíos | `""` / `""` | `required="true"` falla: no se invoca `login()` y se queda en `login`, sin mensaje visible | Deducido |
+| L-06 | Login | Validación: usuario corto | `ad` / `123456` | Fallan `validateLength` (mínimo 3) y `ValidarUsuarioNombre`: se queda en `login`, sin mensaje visible | Deducido |
+| L-07 | Login | Validación: caracteres no permitidos | `adm'in` / `123456` | Falla `ValidarUsuarioNombre` (`[a-zA-Z0-9]{3,20}`). No llega SQL a la base, así que la inyección queda bloqueada | Deducido |
+| L-08 | Login | Validación: contraseña fuera de rango | `admin` / `12345`, o 13 caracteres | Fallan `validateLength` (6 a 12) y `ValidarUsuarioPsswd`: se queda en `login`, sin mensaje visible | Deducido |
+| L-09 | Login | Base caída | `admin` / `123456` | Excepción, resultado `error` sin vista: se queda en `login`, sin mensaje y con la traza en el registro | Deducido |
+| L-10 | Login | Abrir `login` con sesión iniciada | Sesión de `admin` | Texto "El usuario ya se identificó como admin", sin formulario (`login.xhtml:34-36`) | Deducido |
+| O-01 | Cualquiera | "Logout" en el menú | Sesión iniciada | `session.invalidate()` y resultado `index`. Se dibuja el inicio con una sesión nueva y el menú vuelve a mostrar "Login" | Deducido |
+
+### 10.4 Edición de artículos (administrador)
+
+En todos los casos hay una sesión de `admin` y se parte del catálogo (C-03).
+
+| ID | Pantalla | Acción | Entrada | Resultado esperado | Origen |
+|---|---|---|---|---|---|
+| E-01 | Catálogo → Edición | "Agregar" | — | Formulario de alta vacío con el título "insertar artículo" y el botón "Agregar". La imagen apunta a `imagenes/.jpg` (rota). `getArticulo()` intenta `buscar()` sin clave y deja una traza en el registro (`EdicionArticulo.java:42-48`) | Deducido |
+| E-02 | Edición (alta) | Guardar datos válidos | Clave nueva, fecha `2012-05-20` y el resto de los campos llenos | Se inserta el artículo y se navega al catálogo, donde aparece. **La fecha guardada no es la escrita:** el patrón `YYYY-MM-dd` la convierte en `2012-01-01` (en GMT), y al formatearla con la zona de la JVM puede quedar como `2011-12-31` (ver nota 1). `imagen` vacía toma el valor de la clave | Deducido (patrón ejecutado de forma aislada) |
+| E-03 | Edición (alta) | Validación: campo obligatorio vacío | Cualquier campo vacío | Falla `required`: se queda en el formulario, sin mensaje visible | Deducido |
+| E-04 | Edición (alta) | Conversión: precio o existencia no numéricos | Precio `abc` | Error de conversión: se queda en el formulario, sin mensaje visible | Deducido |
+| E-05 | Edición (alta) | Conversión: fecha con otro formato | `20/05/2012` | Error de conversión: se queda en el formulario, sin mensaje visible | Deducido |
+| E-06 | Edición (alta) | Precio 0 | Precio `0` | `insertar()` lanza "faltan datos" (`Articulo.java:160`): resultado `error`, se queda en el formulario con los datos, sin mensaje | Deducido |
+| E-07 | Edición (alta) | Clave duplicada | Clave `SW00001` | Violación de la llave primaria y *rollback*: resultado `error`, se queda en el formulario, sin mensaje | Deducido |
+| E-08 | Edición (alta) | Texto con apóstrofo | Nombre `O'Reilly` | El SQL concatenado queda mal formado: resultado `error`, sin mensaje (y hay riesgo de inyección, S1) | Deducido |
+| E-09 | Catálogo → Edición | "Modificar" en SW00002 | — | Formulario con los datos de SW00002, título "modificar artículo", clave deshabilitada y fecha `2008-03-15` (patrón `yyy-MM-dd`) | Deducido |
+| E-10 | Edición (cambio) | Guardar sin cambios | — | `modificar()` suma un día a la fecha y guarda. Se navega al catálogo. La fecha almacenada **depende de la zona de la JVM**: se conserva con UTC−6 y avanza un día por cada guardado con UTC (nota 1) | Deducido |
+| E-11 | Edición (cambio) | Guardar con existencia 0 | Existencia `0` en cualquier artículo | `modificar()` lanza una excepción (`Articulo.java:207`): resultado `error`, se queda en el formulario, sin mensaje | Deducido |
+| E-12 | Catálogo → Edición | "Modificar" en AutoCAD (SW00003) y guardar | Existencia 0 del script | Igual que E-11: **AutoCAD no se puede modificar** | Deducido |
+| E-13 | Edición (cambio) | Validador de fecha | Cualquier fecha que se pueda convertir | `ValidarFechaSalida` nunca rechaza (F7) | Deducido |
+| E-14 | Catálogo → Edición | "Eliminar" en SW00004 | — | Formulario de solo lectura con el título "eliminar artículo". La fecha usa el patrón `YYYY-MM-dd`: es correcta salvo en los últimos días de diciembre, que se muestran con el año siguiente | Deducido |
+| E-15 | Edición (baja) | Confirmar "Eliminar" | — | `UPDATE … SET bajaLogica = 1`. Se navega al catálogo y el artículo ya no aparece | Deducido |
+| E-16 | Edición → Catálogo → Edición | Abandonar un cambio y elegir otro artículo | "Modificar" en SW00001, menú "Consultar catálogo", "Modificar" en SW00002 | **Se muestra SW00001** porque `oEdicion` conserva el artículo (F3). Si se guarda, se modifica SW00001. Con "Eliminar" en el segundo paso, se daría de baja SW00001 | Deducido |
+
+### 10.5 Acceso directo y casos de sesión
+
+| ID | Pantalla | Acción | Entrada | Resultado esperado | Origen |
+|---|---|---|---|---|---|
+| A-01 | Edición | Abrir por URL **sin sesión** | `GET /proyectoUII/faces/articuloEdicion.xhtml` | Se cumple el `c:when` de `cliente or !identificado` (`articuloEdicion.xhtml:166-170`): "Sección restringida" con el enlace "Menú principal". El título queda como " artículo", porque `ope` está vacío | Deducido |
+| A-02 | Edición | Abrir por URL como administrador, sin operación | `GET …/faces/articuloEdicion.xhtml` en una sesión de `admin` recién iniciada | Ninguna operación coincide y la rama de restricción no aplica: "No existe el artículo" (`:171-173`) | Deducido |
+| A-03 | Edición | Abrir por URL como administrador tras una edición abandonada | Sesión con `oEdicion.ope` ya puesto | Se muestra el formulario de la operación anterior con el artículo anterior (como E-16) | Deducido |
+| A-04 | Cualquiera | Pedir la vista **sin `/faces/`** | `GET /proyectoUII/articuloEdicion.xhtml` | El contenedor entrega el **fuente XHTML** sin procesar (S6) | Deducido |
+| A-05 | — | Pedir un recurso protegido | `GET /proyectoUII/WEB-INF/web.xml` | 404: el contenedor no sirve `WEB-INF/` | Deducido |
+| A-06 | Cualquiera | *Postback* tras 30 minutos de inactividad | Enviar un formulario con la sesión expirada | `ViewExpiredException`: página de error del servidor, con detalle por estar en *Development* | Deducido |
+
+### 10.6 Notas
+
+1. **Fechas y zona horaria.** `f:convertDateTime` usa GMT por omisión, mientras que `Articulo` formatea con la zona de la JVM (`SimpleDateFormat`, `Articulo.java:150, 199`).
+   - **Alta (E-02):** el patrón `YYYY` convierte la fecha en el primer día del año de semana (`2012-01-01T00:00Z`, comprobado en JDK 17). Con la JVM en UTC−6 eso es el 31 de diciembre a las 18:00, y se guarda `2011-12-31`. Con la JVM en UTC se guarda `2012-01-01`.
+   - **Cambio (E-10):** la fecha leída es la medianoche GMT del día escrito. Con UTC−6 es el día anterior a las 18:00; al sumar un día y formatear queda el día escrito. Con UTC queda el día siguiente.
+   - La zona del servidor original no se puede determinar. En la verificación (tarea 2.12) se fijará y se registrará la zona del entorno de prueba.
+2. **Formato del precio.** `f:convertNumber type="currency"` usa el *locale* de la vista. Sin `faces-config.xml` no hay *locales* declarados, y el resultado depende del *locale* del navegador o de la JVM. Se registrará el que se observe.
+3. **Pendientes que solo se resuelven ejecutando:**
+   - **P1:** qué muestra Mojarra en *Development* ante mensajes sin `h:messages` y ante resultados sin vista.
+   - **P2:** la página exacta de A-06.
+   - **P3:** el contenido de la respuesta de A-04.
