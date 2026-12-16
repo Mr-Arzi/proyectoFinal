@@ -8,7 +8,7 @@
     <ui:composition template="/WEB-INF/facelets/templates/plantilla.xhtml">
         <ui:define name="cuerpo">
             <div id="left">
-                <p><h:graphicImage url="images/img51.jpg" class="img_l" /><h:outputText value="Cat&aacute;logo" class=" span_cont"/><br /></p>
+                <p><h:graphicImage url="/images/img51.jpg" class="img_l" /><h:outputText value="Cat&aacute;logo" class=" span_cont"/><br /></p>
                 <p><h:outputText value="${oEdicion.ope} art&iacute;culo"/></p>
                 <p><h:outputText value="&nbsp;"/></p>
                 <p><h:outputText value="&nbsp;"/></p>
@@ -18,7 +18,7 @@
                     <c:choose>
                         <c:when test="${oEdicion.ope=='modificar' and oIdentificado.administrador}">
                             <h:panelGrid columns="1">
-                                <h:graphicImage class="imgImagen" url="imagenes/#{oEdicion.articulo.imagen}.jpg"/>
+                                <h:graphicImage class="imgImagen" url="/imagenes/#{oEdicion.articulo.imagen}.jpg"/>
                                 <h:panelGroup>
                                     <h:outputLabel value="Clave:" for="txtClave"/><br/>
                                     <h:inputText class="fondo" id="txtClave" value="#{oEdicion.articulo.clave}" disabled="true"/>
@@ -69,7 +69,7 @@
                         </c:when>
                         <c:when test="${oEdicion.ope=='eliminar' and oIdentificado.administrador}">
                             <h:panelGrid columns="1">
-                                <h:graphicImage class="imgImagen" url="imagenes/#{oEdicion.articulo.imagen}.jpg"/>
+                                <h:graphicImage class="imgImagen" url="/imagenes/#{oEdicion.articulo.imagen}.jpg"/>
                                 <h:panelGroup>
                                     <h:outputLabel value="Clave:" for="txtClave"/><br/>
                                     <h:inputText class="fondo" id="txtClave" value="#{oEdicion.articulo.clave}" disabled="true"/>
@@ -117,7 +117,7 @@
                         </c:when>
                         <c:when test="${oEdicion.ope=='insertar' and oIdentificado.administrador}">
                             <h:panelGrid columns="1">
-                                <h:graphicImage class="imgImagen" url="imagenes/#{oEdicion.articulo.imagen}.jpg"/>
+                                <h:graphicImage class="imgImagen" url="/imagenes/#{oEdicion.articulo.imagen}.jpg"/>
                                 <h:panelGroup>
                                     <h:outputLabel value="Clave:" for="txtClave"/><br/>
                                     <h:inputText class="fondo" id="txtClave" value="#{oEdicion.articulo.clave}" required="true"/>

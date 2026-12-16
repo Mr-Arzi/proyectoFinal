@@ -8,7 +8,7 @@
     <ui:composition template="/WEB-INF/facelets/templates/plantilla.xhtml">
         <ui:define name="cuerpo">
             <div id="left">
-                <p><h:graphicImage url="images/img51.jpg" class="img_l" /><h:outputText value="Cat&aacute;logo" class=" span_cont"/><br /></p>
+                <p><h:graphicImage url="/images/img51.jpg" class="img_l" /><h:outputText value="Cat&aacute;logo" class=" span_cont"/><br /></p>
                 <p><h:outputText value="S&oacute;lo los clientes registrados pueden comprar."/></p>
                 <p><h:outputText value="&nbsp;"/></p>
                 <p><h:outputText value="&nbsp;"/></p>
@@ -18,7 +18,7 @@
                     <h:dataTable value="#{oConsArticulos.lista}" var="oArt" border="1" width="650px" styleClass="tablaCreada">
                         <h:column>
                             <h:panelGrid columns="1" width="650px" columnClasses="articulo">
-                                <h:graphicImage class="imgImagen" url="imagenes/#{oArt.imagen}.jpg"/>
+                                <h:graphicImage class="imgImagen" url="/imagenes/#{oArt.imagen}.jpg"/>
                             </h:panelGrid>
                             <h:panelGrid columns="2" width="650px">
                                 <h:outputText class="txtClave" value="#{oArt.clave}"/>

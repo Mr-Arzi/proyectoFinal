@@ -310,3 +310,24 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - **D2:** tras el logout, la página de esa misma respuesta sigue mostrando "Logout" y "Bienvenido admin", porque el contexto de sesión de CDI no se destruye hasta el final de la petición (consecuencia de la tarea 2.4). La petición siguiente ya está bien.
   - Se proponen como tareas de corrección de la fase 2, pendientes de la decisión del autor.
 - **Ajustes del script durante la tarea**, que no cambian el resultado esperado: quitar el `;jsessionid` al comparar URL, aceptar `mojarra.cljs` (Faces 4) además de `jsfcljs`, resolver las imágenes relativas a la URL de la página y comprobar que se sirven, y leer la lista de mensajes de *Development* en lugar de buscar textos sueltos.
+
+## D-016. D1: rutas absolutas en las imágenes de las vistas en uso (tarea 2.12b-fix-1)
+
+Diferencia causada por **Faces 4.0**, no un error del original. En el `CHANGELOG.md` (fase 4) va en la versión v2.0, bajo **"Cambiado"**, no bajo "Corregido" (decisión del autor).
+
+- **Qué hacía Mojarra 2.1.1 (original):** las vistas piden sus imágenes con rutas relativas (`h:graphicImage url="imagenes/#{oArt.imagen}.jpg"`, `url="images/img51.jpg"`). Bajo `/faces/consultarCatalogo.xhtml`, el navegador las pide a `/proyectoUII/faces/imagenes/SW00001.jpg`, y esa petición llega al `FacesServlet`. En Mojarra 2.1.1, `JspViewHandlingStrategy.handlesViewId` devuelve siempre `true`: toda vista que no es Facelets la atiende la estrategia JSP, que reenvía la petición a `/imagenes/SW00001.jpg` y el contenedor sirve el archivo. Deducido del bytecode del `jsf-impl.jar` de 2012, no ejecutado.
+- **Qué hace Faces 4.0 (Mojarra 4.0.15):** el soporte de JSP como lenguaje de vistas se eliminó, y con él esa estrategia. La misma petición termina en `ViewHandlingStrategyNotFoundException: Strategy not found for viewId: /imagenes/SW00001.jpg`, con un 500 y una entrada `FATAL` en `server.log` por cada imagen. En la verificación 2.12b fallaron todas las imágenes de las páginas pedidas bajo `/faces/` (8 en inicio, 11 en login y 15 en el catálogo).
+- **Qué se cambió:** se añadió la barra inicial a `url` en las 20 etiquetas `h:graphicImage` de las 6 vistas en uso: `consultarCatalogo.xhtml` (2), `login.xhtml` (1), `articuloEdicion.xhtml` (4) y las plantillas `top.xhtml` (3), `right.xhtml` (4) y `bottom.xhtml` (6). Por ejemplo, `url="imagenes/#{oArt.imagen}.jpg"` pasa a `url="/imagenes/#{oArt.imagen}.jpg"`. Las 3 vistas sin uso (`consultarCatalogo_1`, `consultarCatalogo_2` y `registrarCliente`, 5 referencias) no se tocan, por la decisión 3 y por indicación del autor. Las 6 vistas siguen en LF y el diff solo añade la barra.
+- **Por qué es equivalente:** si `url` empieza con `/`, `h:graphicImage` le añade la ruta de la aplicación, porque así lo define `ViewHandler.getResourceURL`: el HTML lleva `src="/proyectoUII/imagenes/SW00001.jpg"`. El navegador recibe el mismo archivo que en 2012, solo que directamente, sin pasar por el `FacesServlet` ni por el reenvío. Lo que ve el usuario es igual: la misma imagen en el mismo sitio. Además funciona igual en la raíz `/proyectoUII/` que bajo `/faces/`.
+- **Alternativas descartadas:**
+  - Un filtro que reenvíe al recurso real lo que se pida bajo `/faces/` y no sea `.xhtml`, como hacía Mojarra 2.1: reproduce también el camino interno, pero añade código propio para conservar una rareza.
+  - `#{request.contextPath}` en las rutas: no hace falta, porque `h:graphicImage` ya añade la ruta de la aplicación.
+- **Ajuste del script de verificación (`herramientas/verificar_flujos.py`):**
+  - Ahora compara la ruta de la imagen que pide el navegador (resuelta contra la URL de la página, acaba en `imagenes/<clave>.jpg` en las dos versiones), no el texto del atributo.
+  - Comprueba que se sirvan todas las imágenes también en N-01 (en la raíz y bajo `/faces/index.xhtml`), N-03 y L-01, además de C-01 y C-03.
+- **Verificación (GlassFish 7.1.1 + JDK 17, entorno E1):**
+  - Control negativo: con el despliegue anterior, el script ajustado detecta D1 en N-01, N-03, C-01, C-03 y L-01 (500 en todas las imágenes).
+  - `mvn -B clean verify` termina con 38 + 27 pruebas y 0 fallos, y `asadmin deploy --force=true target/proyectoUII.war`.
+  - El script da todas las imágenes con 200 (8, 11 y 15 según la página) y los flujos N, C y L coinciden; solo difiere O-01, que es D2 (tarea siguiente).
+  - La página de edición (Modificar y Eliminar de `SW00001`, sin guardar) sirve sus 12 imágenes con 200.
+  - En `server.log` ya no hay entradas `FATAL`; solo las 2 `SEVERE` conocidas de `f:validateLength` en `login.xhtml`.

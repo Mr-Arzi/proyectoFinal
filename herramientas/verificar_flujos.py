@@ -213,6 +213,13 @@ def sin_sesion(url):
     return re.sub(r";jsessionid=[^?#]*", "", url or "")
 
 
+def revisar_imagenes(r, p, n):
+    """D1: todas las imágenes de la página (vista y plantilla) deben servirse con 200."""
+    servidas = p.estado_imagenes(n)
+    r.exigir(set(servidas) == {200}, f"D1: imágenes de la página por código HTTP {servidas}")
+    r.nota(f"imágenes {servidas}")
+
+
 def es_login(p):
     return p.formulario_con_campo(":txtCve") is not None
 
@@ -241,6 +248,11 @@ def n01(base):
     r.exigir("Contenido por omisión" not in p.texto, "plantilla sin cuerpo")
     r.exigir(menu(p) == ["Inicio", "Consultar catálogo", "Login"], f"menú {menu(p)}")
     r.nota(f"GET {p.url} → {p.estado}; se dibuja index (plantillaIndex); menú: {', '.join(menu(p))}")
+    revisar_imagenes(r, p, n)
+    q = n.get("faces/index.xhtml")
+    r.exigir(es_inicio(q), "faces/index.xhtml no dibuja el inicio")
+    r.nota("también bajo /faces/index.xhtml:")
+    revisar_imagenes(r, q, n)
     return r
 
 
@@ -262,17 +274,19 @@ def n03(base):
     r.exigir(sin_sesion(e["href"]).endswith("/faces/login.xhtml"), f"href {e['href']}")
     r.exigir(p.estado == 200 and es_login(p), "no se dibuja el formulario de login")
     r.nota(f"enlace GET {sin_sesion(e['href'])} → {p.estado}, formulario con usuario y contraseña")
+    revisar_imagenes(r, p, n)
     return r
 
 
 def revisar_catalogo(r, p, n):
     claves = p.con_clase("txtClave")
     r.exigir(sorted(claves) == CLAVES_SCRIPT, f"claves {claves}")
-    imagenes = [sin_sesion(i) for i in p.imagenes if "imagenes/" in i]
-    r.exigir(imagenes == [f"imagenes/{c}.jpg" for c in claves], f"imágenes {imagenes}")
-    servidas = p.estado_imagenes(n)
-    r.exigir(set(servidas) == {200}, f"D1: imágenes de la página por código HTTP {servidas}")
-    r.nota(f"imágenes de la página (artículos y plantilla) por código HTTP: {servidas}")
+    # Ruta que pide el navegador (resuelta contra la URL de la página), no el texto del atributo.
+    rutas = [urllib.parse.urlsplit(urllib.parse.urljoin(p.url, sin_sesion(i))).path
+             for i in p.imagenes if "imagenes/" in i]
+    r.exigir(len(rutas) == 4 and all(x.endswith(f"/imagenes/{c}.jpg") for x, c in zip(rutas, claves)),
+             f"imágenes {rutas}")
+    revisar_imagenes(r, p, n)
     fila = dict(zip(claves, zip(p.con_clase("txtNombre"), p.con_clase("txtMarca"), p.con_clase("txtCategoria"),
                                 p.con_clase("txtPrecio"), p.con_clase("txtExistencia"))))
     fechas = [t for t in p.con_clase("txtFecha") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t)]
@@ -370,6 +384,7 @@ def l01(base):
     r.exigir("Bienvenido admin" in p.texto, "falta 'Bienvenido admin'")
     r.nota(f"POST admin/123456 → {p.estado}, se dibuja index con la URL {sin_sesion(p.url).split('/proyectoUII')[1]} "
            f"(forward); menú {', '.join(menu(p))} y \"Bienvenido admin\"")
+    revisar_imagenes(r, p, n)
     return r
 
 
