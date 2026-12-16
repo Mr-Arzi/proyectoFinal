@@ -456,3 +456,28 @@ Funcionalidad nueva de la fase 3 (rama `feature/filtrado-paginacion`). En el `CH
   - `mvn -B clean verify` → 41 pruebas unitarias y 40 de integración, 0 fallos.
   - **Control negativo:** en una copia sin el escape de `%` y `_`, falla la prueba unitaria. Saltando las unitarias, falla también `buscaPorcentajeYGuionBajoComoCaracteres` (el filtro `%` devolvía los 6 artículos en lugar de 1).
   - **Corrección de una prueba durante la tarea:** el filtro por categoría `ofimática` devolvía 2 artículos porque la copia `PR00003` hereda la categoría de SW00001. La prueba esperaba 1 y era ella la que estaba mal.
+
+## D-023. `ConsultaArticulos` con filtro, página y tamaño (tarea 3.2)
+
+Funcionalidad nueva de la fase 3. En el `CHANGELOG.md` va en v2.1, bajo "Agregado".
+
+- **Qué había:** `ConsultaArticulos` (`oConsArticulos`, de petición) solo tenía `getLista()`, que llamaba a `buscarTodos()` una vez por petición y devolvía `null` si la base fallaba.
+- **Qué se cambió** (CRLF; mismo nombre EL y mismo ámbito):
+  - **Estado:** en `@PostConstruct` se leen los parámetros de la petición `nombre`, `marca`, `tipo`, `pagina` y `tam` (`ExternalContext.getRequestParameterMap()`, que incluye tanto el GET como el POST). No se guarda nada en la sesión.
+  - **Una consulta por petición:** `getLista()` y las demás propiedades consultan una sola vez (`contarFiltrados` y `buscarPagina` de la 3.1).
+  - **Reglas:**
+    - Tamaño 2, 5 o 10; 5 por omisión, también si el valor no es válido.
+    - Al menos una página aunque no haya resultados.
+    - Una página fuera de rango o no numérica se ajusta a la primera o a la última, sin error.
+    - El desplazamiento es `(página − 1) × tamaño`.
+  - **Propiedades para la vista:** filtros, `tamano`, `tamanos`, `pagina`, `total`, `totalPaginas`, `hayAnterior`, `haySiguiente`, `sinResultados` y `consultaCorrecta`.
+  - **Base caída:** si la base falla, la lista queda en `null` como en el original (C-05: tabla vacía, sin mensaje) y no se muestran ni el aviso de "sin resultados" ni el paginador.
+  - **Pruebas:** `nuevoArticulo()` (de paquete) permite sustituir el `Articulo` en las pruebas unitarias.
+- **Por qué el estado va en la petición:** el bean sigue siendo de petición y las URL del filtro y de cada página se pueden guardar como marcador. Leer también el POST resuelve los botones "Modificar" y "Eliminar" de cada fila: hacen *postback* del formulario `articulos` y Faces vuelve a evaluar la lista para saber qué fila se pulsó. Si el filtro y la página no viajaran en ese POST, la fila 1 apuntaría al primer artículo sin filtrar. En la 3.3, el formulario `articulos` llevará el filtro, la página y el tamaño como campos ocultos.
+- **Alternativas descartadas:**
+  - Bean de vista o de sesión: cambiaría el ámbito del original y el estado no se podría guardar en la URL.
+  - `f:viewParam`: necesita `f:metadata` en el cliente de la plantilla y un `ui:insert` nuevo en `plantilla.xhtml`, y aun así habría que reenviar los parámetros en el *postback*.
+- **Verificación (JDK 17):**
+  - `mvn -B clean verify` → 49 pruebas unitarias (8 nuevas en `ConsultaArticulosTest`, con un `Articulo` simulado) y 40 de integración, 0 fallos.
+  - **Desplegado en GlassFish 7.1.1:** `herramientas/verificar_flujos.py` termina con código 0 (38 coinciden, 1 no alcanzable). La vista todavía no cambia y el catálogo sigue mostrando los 4 artículos, ahora ordenados por clave, que es el mismo orden que daba la consulta sin `ORDER BY`.
+  - **Parámetros en la URL**, aunque aún no haya formulario: `?tam=2` → SW00001 y SW00002; `?tam=2&pagina=2` → SW00003 y SW00004; `?nombre=office` → SW00001; `?pagina=99&tam=2` → última página (SW00003 y SW00004).
