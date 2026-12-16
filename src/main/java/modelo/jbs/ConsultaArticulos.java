@@ -1,8 +1,8 @@
 package modelo.jbs;
 import modelo.Articulo;
 import java.io.Serializable;
-import javax.faces.bean.ManagedBean;
-import javax.faces.bean.RequestScoped;
+import jakarta.faces.bean.ManagedBean;
+import jakarta.faces.bean.RequestScoped;
 
 @ManagedBean(name="oConsArticulos")
 @RequestScoped

@@ -2,10 +2,10 @@ package modelo.jbs;
 
 import modelo.Usuario;
 import java.io.Serializable;
-import javax.faces.bean.ManagedBean;
-import javax.faces.bean.RequestScoped;
-import javax.faces.context.FacesContext;
-import javax.servlet.http.HttpSession;
+import jakarta.faces.bean.ManagedBean;
+import jakarta.faces.bean.RequestScoped;
+import jakarta.faces.context.FacesContext;
+import jakarta.servlet.http.HttpSession;
 import modelo.Cliente;
 
 @ManagedBean(name="oLogin")
