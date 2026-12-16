@@ -2,6 +2,7 @@ package modelo;
 
 import java.sql.Date;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -82,6 +83,36 @@ public final class AccesoDatos {
 	         }
             rset = null;
             stmt = null;
+        }
+        return vrset;
+    }
+
+    /**
+     * Realiza una consulta con parámetros (PreparedStatement) y retorna un vector de
+     * resultados con el mismo formato que ejecutarConsulta. Cada ? de psQuery se sustituye,
+     * en orden, por un elemento de pParametros; el texto nunca se concatena al SQL.
+     */
+    public synchronized Vector ejecutarConsultaPreparada(String psQuery, Object... pParametros) throws Exception {
+        PreparedStatement stmt = null;
+        ResultSet rset = null;
+        Vector vrset = null;
+        ResultSetMetaData rsmd = null;
+        int i = 0;
+        try {
+            stmt = oConexion.prepareStatement(psQuery);
+            for (i = 0; i < pParametros.length; i++) {
+                stmt.setObject(i + 1, pParametros[i]);
+            }
+            rset = stmt.executeQuery();
+            rsmd = rset.getMetaData();
+            vrset = convierteAVector(rset, rsmd, rsmd.getColumnCount());
+        } finally {
+            if (rset != null) {
+                rset.close();
+            }
+            if (stmt != null) {
+                stmt.close();
+            }
         }
         return vrset;
     }

@@ -72,6 +72,28 @@ class AccesoDatosIT {
     }
 
     @Test
+    void laConsultaPreparadaDevuelveLoMismoQueLaConcatenada() throws Exception {
+        String columnas = "select clave, nombre, fechasalida, tipo, precio, existencia, bajalogica, requisitoshw"
+                + " from articulo where clave = ";
+        Vector<?> concatenada = fila(columnas + "'SW00001'");
+        AccesoDatos ad = new AccesoDatos();
+        ad.conectar();
+        Vector<?> preparada;
+        try {
+            Vector<?> filas = ad.ejecutarConsultaPreparada(columnas + "?", "SW00001");
+            assertEquals(1, filas.size());
+            preparada = (Vector<?>) filas.get(0);
+            assertEquals(0, ad.ejecutarConsultaPreparada(columnas + "?", "x' or '1'='1").size());
+        } finally {
+            ad.desconectar();
+        }
+        assertEquals(concatenada, preparada);
+        for (int i = 0; i < concatenada.size(); i++) {
+            assertEquals(concatenada.get(i).getClass(), preparada.get(i).getClass(), "columna " + i);
+        }
+    }
+
+    @Test
     void conservaAcentosYLosSaltosDeLineaCrlfDelScript() throws Exception {
         Vector<?> f = fila("select tipo, requisitoshw from articulo where clave = 'SW00001'");
         assertEquals("Ofimática", f.get(0));

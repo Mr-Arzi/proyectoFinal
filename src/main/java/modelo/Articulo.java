@@ -61,12 +61,12 @@ public class Articulo implements Serializable {
         if (oAD == null) {
             oAD = new AccesoDatos();
             oAD.conectar();
-            rst = oAD.ejecutarConsulta(sQuery);
+            rst = oAD.ejecutarConsultaPreparada(sQuery);
             oAD.desconectar();
             oAD = null;
         } else {
             oAD.conectar();
-            rst = oAD.ejecutarConsulta(sQuery);
+            rst = oAD.ejecutarConsultaPreparada(sQuery);
             oAD.desconectar();
             oAD = null;
         }
@@ -112,17 +112,17 @@ public class Articulo implements Serializable {
 	else {
             sQuery = "select clave, nombre, marca, fechaSalida, tipo, precio, existencia, requisitosHW, requisitosSW, descripcion, imagen, bajalogica" +
                     " from  articulo" +
-                    " where clave='" + this.clave + "' and bajalogica = 0;";
+                    " where clave = ? and bajalogica = 0;";
             
             if (oAD == null) {
                 oAD = new AccesoDatos();
                 oAD.conectar();
-                rst = oAD.ejecutarConsulta(sQuery);
+                rst = oAD.ejecutarConsultaPreparada(sQuery, this.clave);
                 oAD.desconectar();
                 oAD = null;
             } else {
                 oAD.conectar();
-                rst = oAD.ejecutarConsulta(sQuery);
+                rst = oAD.ejecutarConsultaPreparada(sQuery, this.clave);
                 oAD.desconectar();
                 oAD = null;
             }

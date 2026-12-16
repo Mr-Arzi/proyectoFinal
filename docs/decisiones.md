@@ -398,3 +398,26 @@ Diferencia causada por **CDI** (el cambio de la tarea 2.4), no un error del orig
   - Las pruebas que fijan errores del original (F2, F4, F5, F8, S1 y S2, D-013) no cambian, salvo las de listar y buscar con apóstrofo que toque la 2b.1.
   - Las correcciones D1 y D2 (D-016 y D-017) se mantienen: eran diferencias introducidas por Faces 4 y CDI, no errores del original.
 - **Qué se cambió:** `CLAUDE.md`, en las fases 2b, 3 y 4. El plan de `docs/01-diagnostico.md` (sección 11) conserva la lista de 2b anterior como estimación original y no se reescribió.
+
+## D-021. `PreparedStatement` en listar y buscar de `Articulo` (tarea 2b.1)
+
+Corrección de un error del original (hallazgo S1, en la parte que usa la fase 3). En el `CHANGELOG.md` (fase 4) va en la versión v2.1, bajo **"Corregido"**.
+
+- **Qué había:** `Articulo.buscar()` armaba la consulta concatenando la clave (`" where clave='" + this.clave + "' and bajalogica = 0;"`) y la ejecutaba con `AccesoDatos.ejecutarConsulta(String)`, que usa `Statement`. Una clave con apóstrofo rompía la consulta (`SQLState` 42601) y una clave como `x' or clave='SW00001` devolvía otro artículo (inyección SQL). `buscarTodos()` no recibe datos del usuario, pero usaba la misma vía.
+- **Qué se cambió:**
+  - `AccesoDatos.ejecutarConsultaPreparada(String psQuery, Object... pParametros)`: método nuevo con `PreparedStatement`. Pone cada parámetro con `setObject` en el orden de los `?`, convierte el resultado con el mismo `convierteAVector` (mismos tipos y el mismo cambio de `"` por `&quot;`) y cierra `ResultSet` y `PreparedStatement` en el `finally`.
+  - `Articulo.buscarTodos()` usa el método nuevo sin parámetros, y `Articulo.buscar()` lo usa con `where clave = ? and bajalogica = 0` y la clave como parámetro.
+  - Los dos archivos siguen en CRLF.
+- **Lo que no cambia:** `ejecutarConsulta(String)` se conserva porque la siguen usando `Usuario` y `Cliente` (login). El alta, el cambio, la baja y el login mantienen el SQL concatenado: quedan fuera del alcance (D-020) y se documentarán en "Problemas conocidos". El método nuevo tiene otro nombre para que `ejecutarConsulta(sQuery)` no se vuelva ambiguo.
+- **Por qué:** la fase 3 va a pasar texto escrito por el usuario (el filtro) a las consultas del catálogo, y eso solo es seguro con parámetros (`CLAUDE.md`, fase 3). Desde la aplicación, `buscar()` recibe la clave del servidor (`setPropertyActionListener`), así que el comportamiento visible no cambia: lo confirma la matriz de flujos.
+- **Alternativas descartadas:**
+  - Escapar las comillas en la clave: es frágil y sigue siendo SQL concatenado.
+  - Cambiar `ejecutarConsulta(String)` para que acepte parámetros: obligaría a tocar `Usuario` y `Cliente`, fuera de alcance.
+- **Verificación (JDK 17):**
+  - `mvn -B clean verify` → 38 pruebas unitarias y 30 de integración, 0 fallos.
+  - **`ArticuloIT`:** la antigua `buscarConApostrofoRompeElSqlConcatenado` (que fijaba el 42601) pasa a `buscarConApostrofoNoRompeLaConsulta`, que devuelve `false` sin excepción. Se añadieron:
+    - `buscarNoPermiteInyeccionSql` (`x' or clave='SW00001` → `false`).
+    - `buscarEncuentraUnaClaveConApostrofo` (`SW'0001` se encuentra).
+  - **`AccesoDatosIT`:** se añadió `laConsultaPreparadaDevuelveLoMismoQueLaConcatenada`, que compara los valores y las clases columna a columna y comprueba que la inyección devuelve 0 filas.
+  - **Control negativo:** en una copia con el `Articulo.java` anterior fallan las 3 pruebas nuevas de `ArticuloIT`. La primera versión de la prueba de inyección (`x' or '1'='1`) no fallaba con el código viejo, porque devolvía 4 filas y `buscar()` exige una; se cambió por una inyección que devuelve una sola fila.
+  - **Despliegue** en GlassFish 7.1.1 con JDK 17: `herramientas/verificar_flujos.py` termina con código 0 (38 coinciden, 1 no alcanzable). La tabla `articulo` quedó restaurada e idéntica.

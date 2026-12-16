@@ -18,8 +18,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Integración de Articulo (listar, buscar, alta, cambio y baja): comportamiento ACTUAL,
- * incluidos los errores que se conservan en la fase 2 y se corrigen en la 2b
- * (S1 apóstrofo, F2 día sumado, F4 existencia 0, F5 condiciones mal escritas).
+ * incluidos los errores del original que no se corrigen (S1 en el alta, F2 día sumado,
+ * F4 existencia 0, F5 condiciones mal escritas). Listar y buscar usan PreparedStatement
+ * desde la 2b.1.
  * Requiere Docker; sin Docker las pruebas se omiten.
  */
 class ArticuloIT {
@@ -114,12 +115,29 @@ class ArticuloIT {
     }
 
     @Test
-    void buscarConApostrofoRompeElSqlConcatenado() {
-        // S1: el SQL se arma concatenando texto. Se corrige en la 2b.1 (PreparedStatement).
+    void buscarConApostrofoNoRompeLaConsulta() throws Exception {
+        // 2b.1: la clave va como parámetro. Antes, "SW'01" daba SQLState 42601 (S1).
         Articulo a = new Articulo();
         a.setClave("SW'01");
-        SQLException e = assertThrows(SQLException.class, a::buscar);
-        assertEquals("42601", e.getSQLState()); // error de sintaxis
+        assertFalse(a.buscar());
+    }
+
+    @Test
+    void buscarNoPermiteInyeccionSql() throws Exception {
+        // Con SQL concatenado, esta clave devolvía SW00001 (una sola fila, así que buscar() la aceptaba).
+        Articulo a = new Articulo();
+        a.setClave("x' or clave='SW00001");
+        assertFalse(a.buscar());
+    }
+
+    @Test
+    void buscarEncuentraUnaClaveConApostrofo() throws Exception {
+        BaseDatosPrueba.ejecutar("insert into articulo select 'SW''0001', nombre, marca, fechasalida, tipo, precio,"
+                + " existencia, requisitoshw, requisitossw, descripcion, imagen, bajalogica from articulo"
+                + " where clave = 'SW00001'");
+        Articulo a = buscado("SW'0001");
+        assertEquals("Office 2010", a.getNombre());
+        assertEquals(5, new Articulo().buscarTodos().length);
     }
 
     // ---- alta ----
