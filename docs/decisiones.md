@@ -331,3 +331,20 @@ Diferencia causada por **Faces 4.0**, no un error del original. En el `CHANGELOG
   - El script da todas las imágenes con 200 (8, 11 y 15 según la página) y los flujos N, C y L coinciden; solo difiere O-01, que es D2 (tarea siguiente).
   - La página de edición (Modificar y Eliminar de `SW00001`, sin guardar) sirve sus 12 imágenes con 200.
   - En `server.log` ya no hay entradas `FATAL`; solo las 2 `SEVERE` conocidas de `f:validateLength` en `login.xhtml`.
+
+## D-017. D2: vaciar el usuario identificado antes de invalidar la sesión (tarea 2.12b-fix-2)
+
+Diferencia causada por **CDI** (el cambio de la tarea 2.4), no un error del original. En el `CHANGELOG.md` (fase 4) va en la versión v2.0, bajo **"Cambiado"**, no bajo "Corregido" (decisión del autor).
+
+- **Qué hacía el original (JSF 2.1, beans gestionados):** `oIdentificado` era un atributo de la sesión HTTP. `LoginJB.logout()` llama a `session.invalidate()` y devuelve `index`, que se dibuja en la misma petición (*forward*). Al invalidar la sesión desaparecen sus atributos. Al evaluar `#{oIdentificado.identificado}` en el menú, JSF ya no lo encuentra y crea una sesión nueva con un `Identificado` vacío, así que la página muestra "Login". Es el resultado esperado de O-01, deducido del código.
+- **Qué hace CDI 4.0 (Weld 5.1.6):** la especificación de CDI dice que el contexto de sesión se destruye "al final de la petición en la que se llamó a `invalidate()`". Mientras se dibuja `index`, `#{oIdentificado}` sigue resolviendo el mismo bean, con el usuario, así que la página tras el logout mostraba "Logout" y "Bienvenido admin" (verificación 2.12b). La petición siguiente ya estaba bien, porque la sesión sí se invalidaba.
+- **Qué se cambió:** en `LoginJB.logout()`, dentro de `if (session != null)` y justo antes de `session.invalidate()`, se añadió `oIdentificado.setUsuario(null);` con un comentario. Va dentro del `if` para que un logout sin sesión siga sin crear ninguna, porque llamar al proxy de un bean de sesión la crearía. El archivo sigue en CRLF.
+- **Por qué es equivalente:** con el usuario a `null`, `isIdentificado()` devuelve `false` durante el resto de la petición, que es lo mismo que veía el original con el `Identificado` nuevo y vacío. La sesión se invalida igual y la petición siguiente empieza otra sesión con otro bean, como antes. No cambia la navegación: sigue siendo `index` por *forward*.
+- **Alternativas descartadas:**
+  - Redirigir tras el logout (`index?faces-redirect=true`): cambia la navegación de *forward* a *redirect* y la URL que ve el usuario.
+  - `Identificado` con ámbito de petición o de conversación: cambiaría todo el modelo de sesión.
+- **Verificación (GlassFish 7.1.1 + JDK 17, entorno E1):**
+  - `mvn -B clean verify` termina con 38 + 27 pruebas y 0 fallos, y `asadmin deploy --force=true`.
+  - `herramientas/verificar_flujos.py` termina con código 0: O-01 coincide (tras el logout, el menú dice "Login", sin "Bienvenido admin"; el `JSESSIONID` es nuevo).
+  - Prueba adicional: login, logout y un nuevo login en el mismo navegador muestran "Logout" y "Bienvenido admin", y `login.xhtml` dice "El usuario ya se identificó como admin".
+  - En `server.log` solo están las 2 `SEVERE` conocidas de `f:validateLength`.

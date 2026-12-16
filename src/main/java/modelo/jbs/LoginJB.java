@@ -57,6 +57,9 @@ public class LoginJB implements Serializable {
         (HttpSession)facesContext.getExternalContext().
         getSession(false);
         if (session != null){
+            // Con CDI el bean de sesión sigue vivo hasta el final de esta petición; se vacía
+            // para que la página que se dibuja tras el logout ya no muestre al usuario.
+            oIdentificado.setUsuario(null);
             session.invalidate();
         }
         return "index";
