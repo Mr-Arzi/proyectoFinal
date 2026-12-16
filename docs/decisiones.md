@@ -227,3 +227,46 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - JDK 17: `mvn -B clean verify` termina con exit 0, `Tests run: 38, Failures: 0, Errors: 0, Skipped: 0` y `BUILD SUCCESS`, y el WAR no contiene clases de JUnit ni de prueba.
   - Las mismas 38 pruebas pasan con `-Duser.timezone=Pacific/Kiritimati` (UTC+14) y con `Pacific/Pago_Pago` (UTC−11), y con JDK 21 (`mvn clean verify`, exit 0).
   - Control negativo: en una copia temporal con los validadores alterados (`{3,21}`, `{5,12}` y `[0-9]{4,5}`), fallan 3 de 38 pruebas, una por validador. La copia se borró.
+
+## D-013. Pruebas de integración de acceso a datos con Testcontainers (tarea 2.11)
+
+- **Qué había:** ninguna prueba de acceso a datos. `AccesoDatos` tiene fijos en su constructor la URL `jdbc:postgresql://localhost/tiendasw`, el usuario y la contraseña, y `Articulo`, `Usuario` y `Cliente` crean un `AccesoDatos` nuevo en cada operación.
+- **Decisión del autor:** Testcontainers, frente a usar el PostgreSQL local o cambiar `AccesoDatos` para leer la URL de una propiedad.
+- **Qué se hizo:**
+  - `pom.xml`: `org.testcontainers:testcontainers-postgresql:2.0.5` con alcance `test`; trae el núcleo de Testcontainers y `docker-java` 3.7.1, y deja JUnit en 5.14.5. También `maven-failsafe-plugin` 3.6.1 (`integration-test` y `verify`), que ejecuta las clases `*IT` en `mvn verify`, después de empaquetar el WAR. Se probó también `testcontainers-junit-jupiter`, pero se quitó porque no se usa.
+  - `src/test/java/modelo/BaseDatosPrueba.java`: arranca un solo contenedor `postgres:16` por ejecución y carga los scripts de `Proyecto/script/`, sin modificarlos, **con las mismas órdenes de `docs/03-base-de-datos.md`**: base LATIN1 con `template0` y configuración regional `C`, `creacion.sql` con `ON_ERROR_STOP`, y `llenado.sql` como `usrtiendasw` con `PGCLIENTENCODING=LATIN1`. Exige el resultado documentado: 6 `INSERT` y el error de `fkcliente229643`. Antes de cada prueba vacía las tablas y recarga `llenado.sql`.
+  - **Redirección de la URL fija, solo en las pruebas:** se retira del `DriverManager` el driver de PostgreSQL y se registra `DriverRedireccion`, que solo acepta `jdbc:postgresql://localhost/tiendasw` y la abre contra el contenedor, delegando en `org.postgresql.Driver`. `AccesoDatos` no cambia. Funciona porque `Class.forName("org.postgresql.Driver")` no vuelve a registrar el driver si la clase ya está cargada. Un contador comprueba que las conexiones pasan por ahí.
+  - Si no hay Docker, `assumeTrue` omite las pruebas de integración y la construcción sigue.
+  - 27 pruebas en 3 clases, en CRLF. Documentan el comportamiento **actual**:
+    - **`AccesoDatosIT` (6):** la base es `tiendasw` en LATIN1. Tipos: `varchar`/`text` → `String`, `date` → `java.sql.Date`, `float4` → `Float`, `int4` → `Long` e `int2` → `Integer` (cierra el riesgo R5). Se conservan `Ofimática` y los `\r\n` del script. `doubleQuote` convierte `"` en `&quot;` y un texto `NULL` en `""`. `ejecutarComando` suma las filas afectadas y hace *rollback* de todo el lote si una sentencia falla.
+    - **`ArticuloIT` (15):**
+      - Listar: los 4 artículos con sus datos.
+      - Buscar: incluida la fecha del año 1012. Devuelve `false` si no existe o está dado de baja, y sin clave lanza una excepción.
+      - Alta: acentos, la clave como imagen por omisión, el precio 0 rechazado y la clave duplicada da `SQLState` `23505`.
+      - Cambio: suma un día a la fecha (F2), rechaza la existencia 0 con el mensaje erróneo "Articulo.insertar…" (F4) y acepta `bajaLogica` 2 (F5).
+      - Baja lógica.
+      - También fija F5 en el alta (acepta un nombre vacío) y S1: un apóstrofo en el alta o en la búsqueda da `SQLState` `42601`.
+    - **`UsuarioIT` (6):**
+      - `admin` entra y una contraseña incorrecta no.
+      - `opp026` no puede entrar con los datos del script (F8).
+      - Un cliente con datos coherentes, creados solo en la prueba, entra y carga sus datos.
+      - Sin clave lanza una excepción.
+      - S2: en el modelo, la clave `admin'--` entra sin contraseña. En la vista no se puede escribir, porque `ValidarUsuarioNombre` solo admite letras y dígitos.
+- **Por qué:** el autor eligió la opción aislada y reproducible, que no toca la base de desarrollo ni el código de la aplicación. Cargar los scripts con las órdenes de `docs/03` prueba además esas instrucciones en cada ejecución. Las pruebas que fijan errores (F2, F4, F5, F8, S1 y S2) tendrán que cambiar en la fase 2b junto con su corrección; así quedará constancia del cambio de comportamiento.
+- **Alternativas descartadas** (propuestas al autor):
+  - El PostgreSQL local: exige crear la base con `sudo`, que el asistente no tiene, y las pruebas de alta, cambio y baja escribirían en la base de desarrollo.
+  - La URL configurable en `AccesoDatos`: más simple, pero cambia el código de la aplicación en la fase 2.
+- **Efectos fuera del repositorio:**
+  - Testcontainers creó `~/.testcontainers.properties` (con `docker.client.strategy=...UnixSocketClientProviderStrategy`).
+  - Se descargó la imagen `testcontainers/ryuk:0.14.0` (2,4 MB), que elimina los contenedores al terminar.
+  - `postgres:16` ya estaba en la máquina.
+  - Tras cada ejecución no queda ningún contenedor de las pruebas.
+- **Verificación:**
+  - JDK 17: `mvn -B clean verify` termina con exit 0, 38 pruebas unitarias y 27 de integración, 0 fallos y `BUILD SUCCESS`, en unos 25 s.
+  - JDK 21: igual, 38 + 27, 0 fallos y exit 0.
+  - El WAR solo lleva `postgresql-42.7.15.jar` y `checker-qual-3.55.1.jar` en `WEB-INF/lib`, sin Testcontainers, JUnit ni clases de prueba.
+  - Sin Docker, simulado en una copia donde `hayDocker()` devuelve `false`: las 27 se omiten y la construcción termina con `BUILD SUCCESS`. Con variables de entorno no se pudo simular, porque Testcontainers encuentra el socket local.
+  - Controles negativos en copias temporales:
+    - Con `int4` convertido a `Integer` en lugar de `Long` fallan 8 pruebas: 1 aserción de tipo y 7 `ClassCastException` en los *casts* de `Articulo`, que es justo el riesgo R5.
+    - Sin el día sumado en `modificar()` falla la prueba de F2.
+  - Las copias se borraron.

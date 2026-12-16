@@ -1,0 +1,220 @@
+package modelo;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.GregorianCalendar;
+import java.util.List;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Integración de Articulo (listar, buscar, alta, cambio y baja): comportamiento ACTUAL,
+ * incluidos los errores que se conservan en la fase 2 y se corrigen en la 2b
+ * (S1 apóstrofo, F2 día sumado, F4 existencia 0, F5 condiciones mal escritas).
+ * Requiere Docker; sin Docker las pruebas se omiten.
+ */
+class ArticuloIT {
+
+    @BeforeAll
+    static void base() throws Exception {
+        assumeTrue(BaseDatosPrueba.hayDocker(), "Docker no disponible: se omiten las pruebas de integración");
+        BaseDatosPrueba.iniciar();
+    }
+
+    @BeforeEach
+    void datos() throws Exception {
+        BaseDatosPrueba.recargar();
+    }
+
+    private static Date fecha(int anio, int mes, int dia) {
+        return new GregorianCalendar(anio, mes - 1, dia).getTime();
+    }
+
+    private static String[] clavesDelCatalogo() throws Exception {
+        return Arrays.stream(new Articulo().buscarTodos()).map(Articulo::getClave).sorted().toArray(String[]::new);
+    }
+
+    private static Articulo buscado(String clave) throws Exception {
+        Articulo a = new Articulo();
+        a.setClave(clave);
+        assertTrue(a.buscar(), "existe " + clave);
+        return a;
+    }
+
+    private static Articulo nuevo(String clave) {
+        Articulo a = new Articulo();
+        a.setClave(clave);
+        a.setNombre("Edición de prueba ñ");
+        a.setMarca("Marca");
+        a.setFechaSalida(fecha(2012, 5, 20));
+        a.setTipo("Educativo");
+        a.setPrecio(99.5f);
+        a.setExistencia(3);
+        a.setRequisitosHW("HW");
+        a.setRequisitosSW("SW");
+        a.setDescripcion("Descripción con acentos: áéíóú");
+        a.setImagen("");
+        return a;
+    }
+
+    private static List<String> filaEnBase(String clave) throws Exception {
+        return BaseDatosPrueba.consultar("select concat_ws('|', nombre, fechasalida, tipo, precio, existencia,"
+                + " descripcion, imagen, bajalogica) from articulo where clave = '" + clave + "'");
+    }
+
+    // ---- listar y buscar ----
+
+    @Test
+    void buscarTodosDevuelveLosCuatroArticulosDelScriptConSusDatos() throws Exception {
+        Articulo[] todos = new Articulo().buscarTodos();
+        assertArrayEquals(new String[] {"SW00001", "SW00002", "SW00003", "SW00004"}, clavesDelCatalogo());
+        Articulo a = Arrays.stream(todos).filter(x -> x.getClave().equals("SW00001")).findFirst().orElseThrow();
+        assertEquals("Office 2010", a.getNombre());
+        assertEquals("Microsoft", a.getMarca());
+        assertEquals("Ofimática", a.getTipo());
+        assertEquals("2015-03-15", a.getFechaSalida().toString());
+        assertEquals(3000.0f, a.getPrecio());
+        assertEquals(4, a.getExistencia());
+        assertEquals("SW00001", a.getImagen());
+        assertEquals(0, a.getBajaLogica());
+    }
+
+    @Test
+    void buscarCargaElArticuloIncluidaLaFechaDelAnio1012() throws Exception {
+        Articulo a = buscado("SW00003");
+        assertEquals("AutoCAD", a.getNombre());
+        assertEquals("1012-03-24", a.getFechaSalida().toString());
+        assertEquals(0, a.getExistencia());
+    }
+
+    @Test
+    void buscarDevuelveFalseSiNoExisteOEstaDadoDeBaja() throws Exception {
+        Articulo a = new Articulo();
+        a.setClave("NOEXIST");
+        assertFalse(a.buscar());
+        BaseDatosPrueba.ejecutar("update articulo set bajalogica = 1 where clave = 'SW00004'");
+        Articulo b = new Articulo();
+        b.setClave("SW00004");
+        assertFalse(b.buscar());
+    }
+
+    @Test
+    void buscarSinClaveLanzaExcepcion() {
+        Exception e = assertThrows(Exception.class, () -> new Articulo().buscar());
+        assertEquals("Articulo.buscar: error de programación, falta indicar clave", e.getMessage());
+    }
+
+    @Test
+    void buscarConApostrofoRompeElSqlConcatenado() {
+        // S1: el SQL se arma concatenando texto. Se corrige en la 2b.1 (PreparedStatement).
+        Articulo a = new Articulo();
+        a.setClave("SW'01");
+        SQLException e = assertThrows(SQLException.class, a::buscar);
+        assertEquals("42601", e.getSQLState()); // error de sintaxis
+    }
+
+    // ---- alta ----
+
+    @Test
+    void insertarGuardaElArticuloConAcentosYUsaLaClaveComoImagen() throws Exception {
+        assertEquals(1, nuevo("PR00001").insertar());
+        assertEquals(List.of("Edición de prueba ñ|2012-05-20|Educativo|99.5|3|Descripción con acentos: áéíóú|PR00001|0"),
+                filaEnBase("PR00001"));
+        assertEquals(5, new Articulo().buscarTodos().length);
+    }
+
+    @Test
+    void insertarAceptaExistenciaCeroYNombreVacio() throws Exception {
+        // F5: la condición comprueba "clave" donde debería comprobar "nombre".
+        Articulo a = nuevo("PR00002");
+        a.setExistencia(0);
+        a.setNombre("");
+        assertEquals(1, a.insertar());
+        assertEquals("|2012-05-20", filaEnBase("PR00002").get(0).substring(0, 11));
+    }
+
+    @Test
+    void insertarConPrecioCeroLanzaExcepcion() {
+        Articulo a = nuevo("PR00003");
+        a.setPrecio(0);
+        Exception e = assertThrows(Exception.class, a::insertar);
+        assertEquals("Articulo.insertar: error de programación, faltan datos", e.getMessage());
+    }
+
+    @Test
+    void insertarConClaveRepetidaLanzaSqlException() {
+        SQLException e = assertThrows(SQLException.class, () -> nuevo("SW00001").insertar());
+        assertEquals("23505", e.getSQLState()); // clave primaria duplicada
+    }
+
+    @Test
+    void insertarConApostrofoRompeElSqlConcatenado() throws Exception {
+        // S1: se corrige en la 2b.1.
+        Articulo a = nuevo("PR00004");
+        a.setNombre("O'Reilly");
+        SQLException e = assertThrows(SQLException.class, a::insertar);
+        assertEquals("42601", e.getSQLState());
+        assertEquals(List.of(), filaEnBase("PR00004"));
+    }
+
+    // ---- cambio ----
+
+    @Test
+    void modificarGuardaLosCambiosYSumaUnDiaALaFecha() throws Exception {
+        // F2: el cambio suma un día a la fecha (el alta no). Se corrige en la 2b.4.
+        Articulo a = buscado("SW00001");
+        a.setNombre("Office 2010 Pro");
+        a.setFechaSalida(fecha(2012, 5, 20));
+        assertEquals(1, a.modificar());
+        assertEquals(fecha(2012, 5, 21), a.getFechaSalida()); // también cambia el objeto
+        assertTrue(filaEnBase("SW00001").get(0).startsWith("Office 2010 Pro|2012-05-21|Ofimática|3000|4|"));
+    }
+
+    @Test
+    void modificarRechazaExistenciaCero() throws Exception {
+        // F4: un artículo con existencia 0 no se puede modificar. Se corrige en la 2b.6.
+        Articulo a = buscado("SW00003");
+        Exception e = assertThrows(Exception.class, a::modificar);
+        assertEquals("Articulo.insertar: error de programación, faltan datos", e.getMessage());
+    }
+
+    @Test
+    void modificarAceptaBajaLogicaFueraDeRango() throws Exception {
+        // F5: la condición de rango usa && y nunca se cumple. Se corrige en la 2b.6.
+        Articulo a = buscado("SW00002");
+        a.setBajaLogica(2);
+        assertEquals(1, a.modificar());
+        assertEquals(List.of("2"), BaseDatosPrueba.consultar("select bajalogica from articulo where clave = 'SW00002'"));
+        assertArrayEquals(new String[] {"SW00001", "SW00003", "SW00004"}, clavesDelCatalogo());
+    }
+
+    // ---- baja ----
+
+    @Test
+    void eliminarHaceBajaLogicaYElArticuloDesapareceDelCatalogo() throws Exception {
+        Articulo a = new Articulo();
+        a.setClave("SW00002");
+        assertEquals(1, a.eliminar());
+        assertEquals(List.of("1"), BaseDatosPrueba.consultar("select bajalogica from articulo where clave = 'SW00002'"));
+        assertArrayEquals(new String[] {"SW00001", "SW00003", "SW00004"}, clavesDelCatalogo());
+        Articulo b = new Articulo();
+        b.setClave("SW00002");
+        assertFalse(b.buscar());
+    }
+
+    @Test
+    void eliminarUnaClaveInexistenteNoAfectaFilas() throws Exception {
+        Articulo a = new Articulo();
+        a.setClave("NOEXIST");
+        assertEquals(0, a.eliminar());
+    }
+}
