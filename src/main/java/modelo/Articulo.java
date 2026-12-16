@@ -100,6 +100,96 @@ public class Articulo implements Serializable {
 	
         return arrRet;
     }
+
+    /*
+     * Filtro y paginación del catálogo (fase 3). Todo se resuelve en la base: el filtro va en el
+     * WHERE con parámetros, el orden es por clave (estable) y la página con LIMIT y OFFSET.
+     */
+
+    /** Columnas de un artículo, en el orden que espera filasAArticulos. */
+    private static final String COLUMNAS = "select clave, nombre, marca, fechaSalida, tipo, precio, existencia," +
+            " requisitosHW, requisitosSW, descripcion, imagen, bajalogica from articulo";
+
+    /**
+     * Patrón de ILIKE para "contiene el texto": se escapan \, % y _ para que se busquen tal cual
+     * (la consulta declara ESCAPE '\').
+     */
+    static String patronContiene(String texto) {
+        return "%" + texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+    }
+
+    /**
+     * WHERE del catálogo: solo artículos activos y, por cada campo con texto, "contiene" sin
+     * distinguir mayúsculas. Los campos nulos o en blanco no filtran. Agrega los valores a
+     * pParametros en el mismo orden que sus ?.
+     */
+    private static String condicionFiltro(String nombre, String marca, String tipo, Vector<Object> pParametros) {
+        StringBuilder sb = new StringBuilder(" where bajalogica = 0");
+        String[][] campos = {{"nombre", nombre}, {"marca", marca}, {"tipo", tipo}};
+        for (String[] campo : campos) {
+            if (campo[1] != null && !campo[1].trim().isEmpty()) {
+                sb.append(" and ").append(campo[0]).append(" ilike ? escape '\\'");
+                pParametros.add(patronContiene(campo[1].trim()));
+            }
+        }
+        return sb.toString();
+    }
+
+    private static Vector<Object> consultar(String sQuery, Vector<Object> pParametros) throws Exception {
+        AccesoDatos ad = new AccesoDatos();
+        ad.conectar();
+        try {
+            return ad.ejecutarConsultaPreparada(sQuery, pParametros.toArray());
+        } finally {
+            ad.desconectar();
+        }
+    }
+
+    /** Número de artículos activos que cumplen el filtro. */
+    public int contarFiltrados(String nombre, String marca, String tipo) throws Exception {
+        Vector<Object> parametros = new Vector<Object>();
+        String sQuery = "select count(*)::int from articulo" + condicionFiltro(nombre, marca, tipo, parametros) + ";";
+        Vector<Object> rst = consultar(sQuery, parametros);
+        return ((Long)((Vector)rst.elementAt(0)).elementAt(0)).intValue();
+    }
+
+    /**
+     * Una página de los artículos activos que cumplen el filtro, ordenados por clave.
+     * pDesplazamiento es el número de artículos que se saltan (OFFSET) y pLimite el tamaño de
+     * la página (LIMIT). Devuelve un arreglo vacío si no hay artículos en esa página.
+     */
+    public Articulo[] buscarPagina(String nombre, String marca, String tipo, int pDesplazamiento, int pLimite)
+            throws Exception {
+        Vector<Object> parametros = new Vector<Object>();
+        String sQuery = COLUMNAS + condicionFiltro(nombre, marca, tipo, parametros) +
+                " order by clave limit ? offset ?;";
+        parametros.add(Integer.valueOf(pLimite));
+        parametros.add(Integer.valueOf(pDesplazamiento));
+        return filasAArticulos(consultar(sQuery, parametros));
+    }
+
+    /** Convierte las filas de COLUMNAS en artículos (los mismos casts que buscarTodos). */
+    private static Articulo[] filasAArticulos(Vector<Object> rst) {
+        Articulo[] arrRet = new Articulo[rst.size()];
+        for (int i = 0; i < rst.size(); i++) {
+            Vector<Object> vRowTemp = (Vector)rst.elementAt(i);
+            Articulo oArt = new Articulo();
+            oArt.setClave(((String)vRowTemp.elementAt(0)));
+            oArt.setNombre(((String)vRowTemp.elementAt(1)));
+            oArt.setMarca(((String)vRowTemp.elementAt(2)));
+            oArt.setFechaSalida(((Date)vRowTemp.elementAt(3)));
+            oArt.setTipo(((String)vRowTemp.elementAt(4)));
+            oArt.setPrecio(((Float)vRowTemp.elementAt(5)).floatValue());
+            oArt.setExistencia(((Long)vRowTemp.elementAt(6)).intValue());
+            oArt.setRequisitosHW(((String)vRowTemp.elementAt(7)));
+            oArt.setRequisitosSW(((String)vRowTemp.elementAt(8)));
+            oArt.setDescripcion(((String)vRowTemp.elementAt(9)));
+            oArt.setImagen(((String)vRowTemp.elementAt(10)));
+            oArt.setBajaLogica(((Integer)vRowTemp.elementAt(11)).intValue());
+            arrRet[i] = oArt;
+        }
+        return arrRet;
+    }
     
     public boolean buscar() throws Exception {
         boolean bRet = false;

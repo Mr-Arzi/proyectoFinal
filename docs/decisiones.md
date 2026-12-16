@@ -421,3 +421,38 @@ Corrección de un error del original (hallazgo S1, en la parte que usa la fase 3
   - **`AccesoDatosIT`:** se añadió `laConsultaPreparadaDevuelveLoMismoQueLaConcatenada`, que compara los valores y las clases columna a columna y comprueba que la inyección devuelve 0 filas.
   - **Control negativo:** en una copia con el `Articulo.java` anterior fallan las 3 pruebas nuevas de `ArticuloIT`. La primera versión de la prueba de inyección (`x' or '1'='1`) no fallaba con el código viejo, porque devolvía 4 filas y `buscar()` exige una; se cambió por una inyección que devuelve una sola fila.
   - **Despliegue** en GlassFish 7.1.1 con JDK 17: `herramientas/verificar_flujos.py` termina con código 0 (38 coinciden, 1 no alcanzable). La tabla `articulo` quedó restaurada e idéntica.
+
+## D-022. Consultas filtradas y paginadas del catálogo en `Articulo` (tarea 3.1)
+
+Funcionalidad nueva de la fase 3 (rama `feature/filtrado-paginacion`). En el `CHANGELOG.md` va en la versión v2.1, bajo "Agregado". El diseño lo aprobó el autor: filtro por nombre, marca y categoría, tamaño de página 2, 5 o 10 (5 por omisión) y el estado en parámetros GET.
+
+- **Qué se agregó en `Articulo.java`** (CRLF; `buscarTodos()` no cambia):
+  - **`contarFiltrados(nombre, marca, tipo)`:** `select count(*)::int from articulo where bajalogica = 0 [and nombre ilike ? escape '\'] [and marca …] [and tipo …]`. El `::int` hace que el driver lo informe como `INTEGER` (→ `Long` en `convierteAVector`) en lugar de `bigint` (→ `Double`).
+  - **`buscarPagina(nombre, marca, tipo, desplazamiento, límite)`:** las mismas columnas que `buscarTodos()`, con el mismo filtro, más `order by clave limit ? offset ?`.
+  - **Auxiliares:** `patronContiene(texto)` (paquete) envuelve el texto en `%…%` y escapa `\`, `%` y `_`. `condicionFiltro(...)` arma el `WHERE`: solo los campos con texto, sin espacios alrededor, y combinados con `AND`. `filasAArticulos(...)` hace la misma conversión que `buscarTodos()`.
+  - **Conexión:** los métodos nuevos abren y cierran su propio `AccesoDatos` con `try/finally`, sin usar el campo `oAD`.
+- **Por qué así:**
+  - Todo se resuelve en la base: el filtro va en el `WHERE` y la página en `LIMIT`/`OFFSET`, sin cargar todo en memoria (`CLAUDE.md`, fase 3).
+  - Solo varían fragmentos fijos del SQL y los valores van siempre como parámetros de `ejecutarConsultaPreparada` (D-021). El apóstrofo no necesita tratamiento especial.
+  - Ordenar por `clave`, la clave primaria, da un orden estable entre páginas.
+  - `ILIKE` con `%` y `_` escapados busca el texto tal cual, en cualquier parte del campo, sin distinguir mayúsculas.
+- **Limitación conocida:** la base está en LATIN1 con `LC_CTYPE 'C'` (`docs/03`), así que `ILIKE` solo iguala mayúsculas y minúsculas ASCII: `OFIMáTICA` encuentra `Ofimática`, pero `OFIMÁTICA` no. Se deja documentada y fijada en una prueba. Corregirla exigiría cambiar la configuración regional de la base o normalizar los textos, y queda fuera de alcance.
+- **Alternativas descartadas:**
+  - Filtrar en Java sobre `buscarTodos()`: no cumple el requisito de hacerlo en la base.
+  - `LIKE` con `lower()`: tiene la misma limitación de configuración regional y es más largo.
+  - Igualdad exacta en la categoría: obliga a escribir el valor completo y con el acento correcto.
+- **Pruebas:**
+  - **`ArticuloTest`** (unitaria, 3): escape de `%`, `_` y `\`; el apóstrofo y los acentos no se tocan.
+  - **`ArticuloIT`** (+10):
+    - Sin filtro (cuenta 4 y ordena por clave; también con `null`).
+    - Nombre sin distinguir mayúsculas y con espacios alrededor; marca; categoría.
+    - Combinación con `AND`; sin resultados (0 y arreglo vacío).
+    - Páginas de 2: primera, última, página parcial y página fuera de rango vacía y sin error.
+    - Solo artículos activos.
+    - `%` y `_` como caracteres, y `\`.
+    - Apóstrofo e intento de inyección; categoría con acento.
+    - La limitación de las mayúsculas acentuadas.
+- **Verificación (JDK 17):**
+  - `mvn -B clean verify` → 41 pruebas unitarias y 40 de integración, 0 fallos.
+  - **Control negativo:** en una copia sin el escape de `%` y `_`, falla la prueba unitaria. Saltando las unitarias, falla también `buscaPorcentajeYGuionBajoComoCaracteres` (el filtro `%` devolvía los 6 artículos en lugar de 1).
+  - **Corrección de una prueba durante la tarea:** el filtro por categoría `ofimática` devolvía 2 artículos porque la copia `PR00003` hereda la categoría de SW00001. La prueba esperaba 1 y era ella la que estaba mal.
