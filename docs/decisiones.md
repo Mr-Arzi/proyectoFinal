@@ -134,3 +134,28 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - Las 16 vistas son XML bien formado, igual que las originales: `xmllint --nonet --loaddtd` da 0 errores en las nuevas y en las de `Proyecto/`. Se resolvió el DTD de XHTML con `com/sun/faces/xhtml/default.dtd`, el que usa Facelets dentro del `jakarta.faces.jar` de GlassFish 7.1.1. Sin ese DTD salen 82 errores, que son solo entidades HTML como `&aacute;` o `&nbsp;`.
   - Con JDK 17, `mvn -B clean package` termina con exit 0.
   - El renderizado de las vistas no se ha comprobado; se verifica al desplegar (tarea 2.12).
+
+## D-009. APIs obsoletas de Java en `AccesoDatos` (tarea 2.8)
+
+- **Qué había:** con JDK 17, `AccesoDatos` daba 6 avisos de compilación:
+  - Línea 38: `Class.forName("org.postgresql.Driver").newInstance()`, obsoleto desde JDK 9.
+  - Líneas 153, 161, 164 y 170: `new Float(...)`, `new Long(...)`, `new Integer(...)` y `new Double(...)`, obsoletos y marcados para eliminación.
+  - Líneas 56-60: `finalize()`, obsoleto desde JDK 9 y marcado para eliminación desde JDK 18.
+- **Qué se cambió:**
+  - Línea 38: `.newInstance()` → `.getDeclaredConstructor().newInstance()`.
+  - Líneas 153-170: `new X(valor)` → `X.valueOf(valor)`, con el mismo tipo en cada caso.
+  - `finalize()` **no se cambió**: decisión del autor, que lo deja para la fase 2b.
+- **Por qué:**
+  - `getDeclaredConstructor().newInstance()` es el reemplazo que indica la documentación de `Class.newInstance()`. Crea la misma instancia del driver. La única diferencia es que, si el constructor lanzara una excepción, llegaría envuelta en `InvocationTargetException`, pero todos los métodos que llaman a `conectar()` capturan `Exception`, así que el resultado no cambia.
+  - `valueOf` devuelve un objeto del mismo tipo y valor; puede reutilizar instancias de una caché, pero el código nunca compara estos objetos con `==`. `Articulo` y `Usuario` los leen con un cast y `floatValue()`, `intValue()` o `shortValue()`.
+  - `finalize()` cierra la conexión cuando el recolector de basura destruye el objeto. En el flujo normal la conexión ya está cerrada (`desconectar()`), pero cuando hay una excepción entre `conectar()` y `desconectar()` es lo único que la cierra, porque `Usuario`, `Cliente` y `Articulo` no usan `finally`. Sigue funcionando en JDK 17 y 21. Cualquier sustituto cambia cuándo o cómo se cierra la conexión, así que se preguntó al autor.
+- **Alternativas propuestas para `finalize()` (el autor eligió dejarlo hasta la 2b):**
+  - `java.lang.ref.Cleaner` registrado en `conectar()`: mantiene el mismo momento de cierre sin API obsoleta.
+  - Quitarlo sin reemplazo y confiar en el limpiador interno del driver 42.7.15 (`PgConnection` tiene los campos `leakHandle`, `finalizeAction` y `cleanable`; deducido del bytecode, no ejecutado).
+  - `AutoCloseable` con `try-with-resources` en las clases del modelo: cierra siempre la conexión, pero cambia el comportamiento (corrige la fuga). Encaja con la fase 2b, que rehace esas consultas con `PreparedStatement`.
+- **Alternativa descartada para `Class.forName(...).newInstance()`:** dejar solo `Class.forName(...)`, o quitarlo por completo (JDBC 4 carga el driver solo). Equivale en la práctica, pero se eligió el reemplazo literal para no cambiar lo que el código hace.
+- **Verificación:**
+  - `javac --release 17 -Xlint:deprecation,removal` solo avisa de `finalize()` en la línea 57; antes eran 6 avisos.
+  - Una prueba temporal, fuera del repositorio, llama a `convierteAVector` con un `ResultSet` simulado (columnas `REAL`, `VARCHAR` con comillas, `INTEGER`, `SMALLINT`, `DOUBLE`, `NUMERIC` y `DATE`). Se ejecutó con la clase compilada en 2012 (`Proyecto/proyectoUII/build/.../AccesoDatos.class`) y con la nueva: la salida es idéntica (mismos tipos y valores) con JDK 17 y con JDK 21. La prueba también carga el driver con `getDeclaredConstructor().newInstance()` y comprueba que `DriverManager` lo encuentra.
+  - Con JDK 17, `mvn -B clean package` termina con `BUILD SUCCESS`.
+  - Las consultas contra la base real se verifican en las tareas 2.11 y 2.12.
