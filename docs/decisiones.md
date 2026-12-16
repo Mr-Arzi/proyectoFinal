@@ -371,3 +371,13 @@ Diferencia causada por **CDI** (el cambio de la tarea 2.4), no un error del orig
   - El título de la edición se lee del `<p>` exacto.
   - En E-14 solo cuentan los campos `txt*` (el `ViewState` no es un campo del formulario).
   - Las fechas esperadas de E-02 y E-13 se calcularon para `es_ES` y UTC−6 tras comprobarlo con `SimpleDateFormat`.
+
+## D-019. GlassFish 7.1.1 con JDK 17 es el único entorno; se omite la tarea 2.13
+
+- **Qué había:** el plan preveía una verificación adicional del mismo WAR en GlassFish 8.0.5 con JDK 21 (tarea 2.13), además del servidor principal, GlassFish 7.1.1 con JDK 17.
+- **Decisión del autor:** el único entorno es GlassFish 7.1.1 con JDK 17. Se omiten la tarea 2.13 y toda verificación en GlassFish 8 o JDK 21.
+- **Por qué:** el enunciado fija Java 17. GlassFish 8 exige JDK 21 como mínimo, así que no puede ser el servidor de un proyecto en Java 17. Se eligió GlassFish 7.1.1 porque implementa Jakarta EE 10 (Faces 4.0, CDI 4.0, Servlet 6.0), que es la API del `pom.xml` (D-003), y corre sobre Java 17. Verificar además en GlassFish 8 con JDK 21 probaría un entorno que el proyecto no va a usar.
+- **Qué se cambió:**
+  - `CLAUDE.md`: se quitaron la fila "Verificación adicional" de las versiones objetivo y la tarea 2.13, y el criterio de término de la fase 2 dice que GlassFish 7.1.1 con JDK 17 es el único entorno de verificación.
+  - `docs/01-diagnostico.md`: se aclaró que esa verificación quedó fuera de alcance donde aparecía como prevista (tabla de dependencias, nota sobre JSTL, introducción de la matriz y fila 2.13 del plan). El resto del informe no se reescribió.
+- **Lo que no cambia:** `release 17`, la API de Jakarta EE 10 y la prohibición de usar APIs de Jakarta EE 11 siguen en `CLAUDE.md`. Las menciones a la 2.13 en entradas anteriores de este registro (D-014, D-015) y en `docs/02-verificacion.md` describen el plan que había cuando se escribieron y se dejan como están.

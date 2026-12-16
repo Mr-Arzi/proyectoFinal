@@ -56,7 +56,6 @@ Todo en español: informes, commits, README, changelog y comentarios. El código
 | Compilación | `release 17` |
 | API | Jakarta EE 10 Web Profile (Faces 4.0, CDI 4.0, Servlet 6.0), alcance `provided` |
 | Servidor principal | GlassFish 7.1.1 sobre JDK 17 |
-| Verificación adicional | GlassFish 8.0.5 sobre JDK 21, con el mismo WAR |
 | Construcción | Maven. El `pom.xml` va en la raíz del repositorio (`ProyectoFinal/`) |
 | Driver | `org.postgresql:postgresql` 42.x, alcance de ejecución dentro del WAR |
 
@@ -137,7 +136,6 @@ Cada punto es una tarea con su commit. Si uno es grande, divídelo y muéstrame 
 - **2.10** Pruebas unitarias JUnit 5 de los 3 validadores. Para el de fecha, documenta el comportamiento actual aunque sea incorrecto.
 - **2.11** Pruebas de integración de acceso a datos. Propón la opción (PostgreSQL local de pruebas, o Testcontainers si hay Docker) y pregúntame antes de elegir.
 - **2.12** Despliegue en GlassFish 7.1.1 con JDK 17 y verificación de la matriz completa en `docs/02-verificacion.md` (flujo, resultado, entorno, fecha). Marca "pendiente" lo que no pudiste ejecutar.
-- **2.13** Repite el despliegue en GlassFish 8.0.5 con JDK 21.
 
 Correspondencia de ámbitos:
 
@@ -156,7 +154,7 @@ Errores frecuentes:
 - Los beans con proxy necesitan constructor sin argumentos no privado y no pueden ser `final`.
 - `@Inject` en validadores solo funciona con `@FacesValidator(managed = true)`. Hoy no se necesita.
 
-**Criterio de término:** `mvn clean verify` sin errores, despliegue en GlassFish 7.1.1 con JDK 17 y matriz completa sin diferencias frente al original. **Detente aquí y espera mi aprobación.** Yo pongo la etiqueta `v2.0-jakarta`.
+**Criterio de término:** `mvn clean verify` sin errores, despliegue en GlassFish 7.1.1 con JDK 17 (el único entorno de verificación; GlassFish 8 y JDK 21 quedan fuera de alcance) y matriz completa sin diferencias frente al original. **Detente aquí y espera mi aprobación.** Yo pongo la etiqueta `v2.0-jakarta`.
 
 ## Fase 2b: Correcciones (después de `v2.0-jakarta`)
 

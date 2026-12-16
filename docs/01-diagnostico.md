@@ -64,7 +64,7 @@ ProyectoFinal/
 |---|---|---|
 | Java | 1.6 (`project.properties:48-49`; clases versión 50) | 17 (`release 17`) |
 | Plataforma | Java EE 6 Web (`1.6-web`) | Jakarta EE 10 Web Profile |
-| Servidor | Tomcat 7.0.27 | GlassFish 7.1.1 con JDK 17; verificación en GlassFish 8.0.5 con JDK 21 |
+| Servidor | Tomcat 7.0.27 | GlassFish 7.1.1 con JDK 17; verificación en GlassFish 8.0.5 con JDK 21 (esta verificación quedó fuera de alcance, ver `docs/decisiones.md`, D-019) |
 | Construcción | Ant de NetBeans 7.2, con bibliotecas `libs.*` definidas en el IDE | Maven |
 | Pruebas | No hay (`test.src.dir=test`, carpeta inexistente) | JUnit 5 y pruebas de integración |
 
@@ -86,7 +86,7 @@ Datos consultados en Maven Central el 2026-12-15:
 
 - El POM de `jakarta.jakartaee-web-api` 10.0.0 incluye Servlet 6.0.0, Faces 4.0.1, CDI 4.0.1, EL 5.0.1 y **JSTL API 3.0.0**. Por tanto, no hace falta declarar JSTL aparte.
 - El POM `glassfish-parent` 7.1.1 declara Mojarra 4.0.15, `jakarta.faces-api` 4.0.1, `jstl-api` 3.0.2 y Weld 5.1.6.Final.
-- Que GlassFish incluya la implementación de JSTL se confirmará en el despliegue (tarea 2.12). Las versiones de GlassFish 8.0.5 se revisarán en la tarea 2.13.
+- Que GlassFish incluya la implementación de JSTL se confirmará en el despliegue (tarea 2.12). Las versiones de GlassFish 8.0.5 se revisarán en la tarea 2.13 (tarea que quedó fuera de alcance, D-019).
 
 No hay PrimeFaces, RichFaces, ICEfaces ni otras bibliotecas de componentes.
 
@@ -309,7 +309,7 @@ Severidad: **alta** si impide la migración, rompe una función o es una vulnera
 
 ## 10. Matriz de flujos
 
-La matriz describe el comportamiento **del original**, incluidos sus errores. Es la referencia del criterio "mismo comportamiento" de la fase 2: la versión migrada debe producir exactamente estos resultados, y se comparará en `docs/02-verificacion.md` (tareas 2.12 y 2.13).
+La matriz describe el comportamiento **del original**, incluidos sus errores. Es la referencia del criterio "mismo comportamiento" de la fase 2: la versión migrada debe producir exactamente estos resultados, y se comparará en `docs/02-verificacion.md` (tarea 2.12; la 2.13 quedó fuera de alcance, D-019).
 
 **Origen de cada resultado:** todos son **deducidos del código**. El original no se ejecutó, como permite la decisión 5 de `CLAUDE.md`. Si más adelante se ejecuta algún flujo, se marcará "ejecutado" con su fecha y entorno.
 
@@ -437,7 +437,7 @@ En todos los casos hay una sesión de `admin` y se parte del catálogo (C-03).
 | 2.10 | JUnit 5 para los 3 validadores, documentando el comportamiento actual de `ValidarFechaSalida` | 2.4 | Bajo | 3 |
 | 2.11 | Pruebas de integración de acceso a datos (decidir entre PostgreSQL local y Testcontainers) | 2.8, 2.9 | Medio: correspondencia de tipos de `pgjdbc` 42 | 5 |
 | 2.12 | Desplegar en GlassFish 7.1.1 con JDK 17 y verificar los 41 flujos en `docs/02-verificacion.md` | 2.4 a 2.11 | **Alto**: primera ejecución real (fechas, JSTL, mensajes P1 a P3) | 8 |
-| 2.13 | Repetir el despliegue en GlassFish 8.0.5 con JDK 21 | 2.12 | Medio | 3 |
+| 2.13 | Repetir el despliegue en GlassFish 8.0.5 con JDK 21. **Fuera de alcance (D-019): no se ejecuta** | 2.12 | Medio | 3 |
 | | *Subtotal de la fase 2. Etiqueta `v2.0-jakarta`* | | | *31.5* |
 | **Fase 2b: correcciones** (una tarea y un commit `fix` cada una) | | | | |
 | 2b.1 | `PreparedStatement` en `Articulo` (listar, buscar, alta, cambio, baja); requiere métodos parametrizados en `AccesoDatos` | 2.11, `v2.0-jakarta` | Medio: no alterar los tipos devueltos | 4 |
