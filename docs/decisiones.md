@@ -159,3 +159,17 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - Una prueba temporal, fuera del repositorio, llama a `convierteAVector` con un `ResultSet` simulado (columnas `REAL`, `VARCHAR` con comillas, `INTEGER`, `SMALLINT`, `DOUBLE`, `NUMERIC` y `DATE`). Se ejecutó con la clase compilada en 2012 (`Proyecto/proyectoUII/build/.../AccesoDatos.class`) y con la nueva: la salida es idéntica (mismos tipos y valores) con JDK 17 y con JDK 21. La prueba también carga el driver con `getDeclaredConstructor().newInstance()` y comprueba que `DriverManager` lo encuentra.
   - Con JDK 17, `mvn -B clean package` termina con `BUILD SUCCESS`.
   - Las consultas contra la base real se verifican en las tareas 2.11 y 2.12.
+
+## D-010. Aviso de compilación pendiente: `finalize()` (tarea 2.8b)
+
+- **Aviso:** `src/main/java/modelo/AccesoDatos.java:57`, en el método `public void finalize() throws Exception`. Con `javac --release 17 -Xlint:deprecation,removal`, tanto con JDK 17 como con JDK 21, el texto es: `warning: [deprecation] finalize() in Object has been deprecated`. Maven no lo muestra por defecto: imprime la nota `AccesoDatos.java uses or overrides a deprecated API`. Es el único aviso de obsolescencia que queda en el proyecto desde la tarea 2.8; antes eran 6.
+- **Por qué se difiere:** `finalize()` es lo único que cierra la conexión cuando una excepción ocurre entre `conectar()` y `desconectar()`, porque `Usuario`, `Cliente` y `Articulo` no usan `finally`. Cualquier sustituto cambia cuándo o cómo se cierra la conexión, y la fase 2 tiene que conservar el comportamiento para poder compararlo con el original. Sigue funcionando en JDK 17 y en JDK 21: la finalización está activada por omisión, aunque `finalize()` está marcado para eliminación desde JDK 18 (JEP 421). El autor eligió dejarlo como está (D-009).
+- **Cuándo se resuelve:** en la nueva tarea **2b.8**, obligatoria: cierre determinista de conexiones (`AutoCloseable` o `try-with-resources`) en todas las llamadas a `AccesoDatos`, y eliminación de `finalize()`. Va junto con el `PreparedStatement`: depende de 2b.1 y 2b.2, que rehacen esas mismas llamadas. Lleva el número 8 para no cambiar los números de 2b.3 a 2b.7, que el diagnóstico cita en los hallazgos y los riesgos.
+- **Documentos actualizados:** `CLAUDE.md` (lista de la fase 2b) y `docs/01-diagnostico.md`:
+  - Fila de `finalize()` en la sección 7.
+  - Hallazgo M8.
+  - Fila 2.8 y nueva fila 2b.8 del plan.
+  - Subtotal de la fase 2b, que pasa de 12,5 h a 14,5 h, y total, que pasa de 72,5 h a 74,5 h.
+  - Grafo de dependencias.
+  - `docs/01-diagnostico.pdf` regenerado.
+- **Riesgo hasta la 2b.8:** si un JDK futuro desactiva la finalización (`--finalization=disabled` ya existe como opción desde JDK 18), una conexión que se pierda por una excepción no la cerraría este método. Podría cerrarla el limpiador interno del driver 42.7.15 (deducido del bytecode, no ejecutado); si no, quedaría abierta hasta que el servidor PostgreSQL la cierre. En JDK 17 y 21 con la configuración por omisión no ocurre.

@@ -199,7 +199,7 @@ Se compiló el código original con OpenJDK 17.0.21 (`--release 17`), usando los
 | Archivo:línea | API | Estado en JDK 17 | Reemplazo propuesto | Tarea |
 |---|---|---|---|---|
 | `AccesoDatos.java:38` | `Class.forName(...).newInstance()` | Obsoleta desde Java 9 | `Class.forName("org.postgresql.Driver")`. Desde JDBC 4 el driver se registra solo, pero se mantiene la carga explícita para no cambiar el comportamiento | 2.8 |
-| `AccesoDatos.java:57` | `finalize()` | Obsoleta desde Java 9; marcada para eliminación desde JDK 18 (JEP 421) | **A decidir con el responsable** (cambia cuándo se cierra la conexión). Cada operación ya llama a `desconectar()`, así que `finalize()` solo actúa si falla algo entre `conectar()` y `desconectar()` | 2.8 |
+| `AccesoDatos.java:57` | `finalize()` | Obsoleta desde Java 9; marcada para eliminación desde JDK 18 (JEP 421) | **Decidido (D-009 y D-010):** se mantiene en la fase 2 para no cambiar cuándo se cierra la conexión, y se elimina en 2b.8 con cierre determinista (`AutoCloseable` o `try-with-resources`). Cada operación ya llama a `desconectar()`, así que `finalize()` solo actúa si falla algo entre `conectar()` y `desconectar()` | 2b.8 |
 | `AccesoDatos.java:153` | `new Float(float)` | Marcada para eliminación desde JDK 16 | `Float.valueOf(...)` | 2.8 |
 | `AccesoDatos.java:161` | `new Long(long)` | Ídem | `Long.valueOf(...)` | 2.8 |
 | `AccesoDatos.java:164` | `new Integer(int)` | Ídem | `Integer.valueOf(...)` | 2.8 |
@@ -257,7 +257,7 @@ Severidad: **alta** si impide la migración, rompe una función o es una vulnera
 | M5 | `Usuario` y `Articulo` viven en la sesión sin ser `Serializable` | `Usuario.java:5`, `Articulo.java:7` | Media | 2.5 |
 | M6 | Las bibliotecas no están declaradas y dependen del IDE | `project.properties:38-41` | Alta | 2.2 |
 | M7 | `context.xml` es exclusivo de Tomcat | `META-INF/context.xml` | Media | 2.6 |
-| M8 | APIs obsoletas (`finalize`, constructores de envoltorios, `newInstance`) | `AccesoDatos.java:38, 57, 153-170` | Media | 2.8 |
+| M8 | APIs obsoletas (`finalize`, constructores de envoltorios, `newInstance`) | `AccesoDatos.java:38, 57, 153-170` | Media | 2.8; `finalize` en 2b.8 |
 | M9 | `c:if` dentro de `h:dataTable` funciona por accidente; hay que comprobarlo en Faces 4 | `consultarCatalogo.xhtml:48` | Baja | 2.12 |
 | M10 | En esta máquina, `java` y `mvn` usan JDK 24 por omisión; JDK 17 está en `/usr/lib/jvm/java-17-openjdk-amd64` | entorno | Media | 2.2 |
 
@@ -432,7 +432,7 @@ En todos los casos hay una sesión de `admin` y se parte del catálogo (C-03).
 | 2.5 | `Serializable` en `Usuario`, `Articulo` y los beans de sesión | 2.4 | Bajo | 0.5 |
 | 2.6 | `web.xml` 6.0, `beans.xml` (`annotated`) y `glassfish-web.xml` en lugar de `context.xml` | 2.3 | Medio | 1.5 |
 | 2.7 | Namespaces `jakarta.*` en las 16 vistas y plantillas | 2.2 | Bajo (conservar LF o CRLF según el archivo) | 1 |
-| 2.8 | APIs obsoletas en `AccesoDatos`; decidir la alternativa a `finalize()` | 2.2 | Medio: cambia cuándo se cierra la conexión | 1.5 |
+| 2.8 | APIs obsoletas en `AccesoDatos`; decidir la alternativa a `finalize()` (decidido: se difiere a 2b.8) | 2.2 | Medio: cambia cuándo se cierra la conexión | 1.5 |
 | 2.9 | Instrucciones para crear `tiendasw` en LATIN1 y cargar los scripts (`client_encoding`) | — | Medio: codificación; el `INSERT` de `opp` falla de forma esperada | 1.5 |
 | 2.10 | JUnit 5 para los 3 validadores, documentando el comportamiento actual de `ValidarFechaSalida` | 2.4 | Bajo | 3 |
 | 2.11 | Pruebas de integración de acceso a datos (decidir entre PostgreSQL local y Testcontainers) | 2.8, 2.9 | Medio: correspondencia de tipos de `pgjdbc` 42 | 5 |
@@ -442,12 +442,13 @@ En todos los casos hay una sesión de `admin` y se parte del catálogo (C-03).
 | **Fase 2b: correcciones** (una tarea y un commit `fix` cada una) | | | | |
 | 2b.1 | `PreparedStatement` en `Articulo` (listar, buscar, alta, cambio, baja); requiere métodos parametrizados en `AccesoDatos` | 2.11, `v2.0-jakarta` | Medio: no alterar los tipos devueltos | 4 |
 | 2b.2 | `PreparedStatement` en el login (`Usuario` y `Cliente`) | 2b.1 | Bajo | 1.5 |
+| 2b.8 | **Obligatoria.** Cierre determinista de conexiones (`AutoCloseable` o `try-with-resources`) en todas las llamadas a `AccesoDatos` y eliminación de `finalize()`. Numerada al final para no cambiar 2b.3 a 2b.7 | 2b.1, 2b.2 | Medio: cambia cuándo se cierra la conexión (también en los caminos de error) | 2 |
 | 2b.3 | `almacena()` verifica el rol de administrador | 2.4 | Bajo | 1 |
 | 2b.4 | `YYYY` a `yyyy` y fecha del cambio sin el día sumado (unificar la zona horaria) | 2.12 | Medio: depende de la zona horaria | 2 |
 | 2b.5 | `oEdicion` no conserva el artículo anterior | 2.12 | Medio: estado de sesión | 1.5 |
 | 2b.6 | Existencia 0 y condiciones mal escritas en `Articulo` | 2b.1 | Bajo | 1 |
 | 2b.7 | Script: cliente `opp026` válido e índices | 2.9 | Bajo | 1.5 |
-| | *Subtotal de la fase 2b* | | | *12.5* |
+| | *Subtotal de la fase 2b* | | | *14.5* |
 | **Fase 3: filtrado y paginación** (rama `feature/filtrado-paginacion`) | | | | |
 | 3.1 | Diseño: campos de filtro (de `articulo`), consultas, estado de la página y archivos afectados, para tu aprobación | 2b.1 | Medio | 2 |
 | 3.2 | Consultas parametrizadas: conteo y página con `LIMIT`/`OFFSET`, orden estable, `bajalogica=0` y escape de `%`, `_` y `'` | 3.1 | Medio | 4 |
@@ -461,7 +462,7 @@ En todos los casos hay una sesión de `admin` y se parte del catálogo (C-03).
 | 4.2 | `CHANGELOG.md` (v1.0, v2.0 y v2.1) | 3.6 | Bajo | 1.5 |
 | 4.3 | `docs/resumen-presentacion.md` | 4.1, 4.2 | Bajo | 3 |
 | | *Subtotal de la fase 4* | | | *8.5* |
-| | **Total restante** | | | **72.5** |
+| | **Total restante** | | | **74.5** |
 
 ### 11.4 Dependencias y estado de compilación
 
@@ -471,12 +472,13 @@ En todos los casos hay una sesión de `admin` y se parte del catálogo (C-03).
                  ├→ 2.7 ───────────────┤
                  └→ 2.8 ─┐             ├→ 2.10 ─┐
            2.9 ──────────┴→ 2.11 ──────┴────────┴→ 2.12 → 2.13 → [v2.0-jakarta]
-[v2.0-jakarta] → 2b.1 → 2b.2, 2b.6     2b.3, 2b.4, 2b.5, 2b.7 (independientes)
+[v2.0-jakarta] → 2b.1 → 2b.2 → 2b.8     2b.1 → 2b.6     2b.3, 2b.4, 2b.5, 2b.7 (independientes)
 2b.1 → 3.1 → 3.2 → 3.3 → 3.4 → 3.5 → 3.6 → [v2.1] → 4.1, 4.2 → 4.3
 ```
 
 - **Ruta crítica:** 2.1 → 2.2 → 2.3 → 2.4 → 2.12 → 2b.1 → fase 3.
 - **El proyecto deja de compilar** con 2.2, porque el `pom.xml` usa la API Jakarta y el código todavía importa `javax`. Sigue sin compilar en 2.3, porque `javax.faces.bean` no tiene equivalente en `jakarta.faces`, y **vuelve a compilar al terminar 2.4**.
+- Desde 2.8 queda 1 aviso de compilación (`finalize()`, `AccesoDatos.java:57`) hasta 2b.8 (D-010).
 - Hasta 2.12 no hay ninguna ejecución real. Los riesgos marcados como "alto" solo se cierran allí.
 - Las tareas 2.10 y 2.11 aportan la red de seguridad que necesitan 2b.1 y la fase 3.
 
