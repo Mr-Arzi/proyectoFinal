@@ -158,24 +158,19 @@ Errores frecuentes:
 
 ## Fase 2b: Correcciones (después de `v2.0-jakarta`)
 
-Una tarea y un commit `fix(...)` por cada una. Preséntame la lista y espera mi elección antes de empezar:
+Una sola tarea, con su commit `fix(...)`:
 
-- **2b.1** `PreparedStatement` en `Articulo` (listar, buscar, alta, cambio, baja). Es obligatoria: la fase 3 depende de esto.
-- **2b.2** `PreparedStatement` en `Usuario` (login).
-- **2b.8** Cierre determinista de conexiones (`AutoCloseable` o `try-with-resources`) y eliminación de `finalize()` en `AccesoDatos`. Es obligatoria y va junto con el `PreparedStatement`: se hace después de 2b.1 y 2b.2. Lleva el número 8 para no cambiar los de 2b.3 a 2b.7, que cita el diagnóstico.
-- **2b.3** `EdicionArticulo.almacena()` verifica el rol de administrador.
-- **2b.4** Patrón `YYYY` a `yyyy` en `articuloEdicion.xhtml` y suma de un día en el cambio.
-- **2b.5** `oEdicion` conserva el artículo anterior.
-- **2b.6** Existencia 0 y condiciones mal escritas en `Articulo`.
-- **2b.7** Script: cliente `opp` sin fila en `usuario`, índices.
+- **2b.1** `PreparedStatement` en las consultas de listar y buscar de `Articulo` (la usa la fase 3).
+
+Los demás errores del original no se corrigen: se documentan en la sección "Problemas conocidos" de `README.md` y `CHANGELOG.md` (fase 4).
 
 Documenta cada una en el changelog con la sección "Corregido".
 
-## Fase 3: Filtrado y paginación en las listas principales
+## Fase 3: Filtrado y paginación en el catálogo
 
 Dime que cree la rama `feature/filtrado-paginacion` a partir de `develop` y que la una de vuelta a `develop` al terminar. Antes de programar, preséntame el diseño (campos de filtro, consultas y archivos afectados) y la lista de tareas, cada una con su commit.
 
-- Lista principal: el catálogo (`ConsultaArticulos` y `consultarCatalogo.xhtml`) y la lista de administración si existe.
+- Solo el catálogo (`ConsultaArticulos` y `consultarCatalogo.xhtml`).
 - Filtra por campos reales de `articulo` (revisa `creacion.sql`).
 - El filtro y la paginación se hacen **en la base de datos**, con consultas parametrizadas (`LIMIT` y `OFFSET`), no cargando todo en memoria.
 - Orden estable, total de resultados, tamaño de página configurable y mensaje cuando no hay resultados.
@@ -193,7 +188,7 @@ Cada documento es una tarea con su commit `docs: ...`.
 
 - `README.md`: descripción, requisitos con versiones (JDK 17, Maven, PostgreSQL, GlassFish 7.1.1), creación de la base `tiendasw` con la codificación correcta, compilación, despliegue, pruebas, credenciales **de prueba** (`admin` y `opp026` del script) y solución de problemas. Sigue tus propias instrucciones desde cero para comprobar que funcionan.
 - `CHANGELOG.md`: por versión (`v1.0`, `v2.0`, `v2.1`), agrupado en Agregado, Cambiado, Eliminado y Corregido.
-- `docs/resumen-presentacion.md`: problema, diagnóstico, decisiones, antes y después con fragmentos reales de código, verificación, funcionalidad nueva, dificultades y lecciones. Servirá de base para las diapositivas.
+- `README.md` y `CHANGELOG.md` incluyen una sección **"Problemas conocidos"** con los errores del original que no se corrigen, cada uno con su ubicación en el código (archivo y línea, comprobada al escribirla): fechas con `YYYY`, `oEdicion` que conserva el artículo anterior, existencia 0, cliente `opp` sin usuario, SQL concatenado en alta, cambio y baja, contraseñas en texto plano y `finalize()`.
 
 ## Entregables
 

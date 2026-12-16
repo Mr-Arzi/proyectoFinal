@@ -381,3 +381,20 @@ Diferencia causada por **CDI** (el cambio de la tarea 2.4), no un error del orig
   - `CLAUDE.md`: se quitaron la fila "Verificación adicional" de las versiones objetivo y la tarea 2.13, y el criterio de término de la fase 2 dice que GlassFish 7.1.1 con JDK 17 es el único entorno de verificación.
   - `docs/01-diagnostico.md`: se aclaró que esa verificación quedó fuera de alcance donde aparecía como prevista (tabla de dependencias, nota sobre JSTL, introducción de la matriz y fila 2.13 del plan). El resto del informe no se reescribió.
 - **Lo que no cambia:** `release 17`, la API de Jakarta EE 10 y la prohibición de usar APIs de Jakarta EE 11 siguen en `CLAUDE.md`. Las menciones a la 2.13 en entradas anteriores de este registro (D-014, D-015) y en `docs/02-verificacion.md` describen el plan que había cuando se escribieron y se dejan como están.
+
+## D-020. Recorte de alcance de las fases 2b, 3 y 4
+
+- **Qué había:**
+  - Fase 2b: ocho correcciones del original (2b.1 a 2b.8): `PreparedStatement` en `Articulo` y en el login, verificación del rol en `almacena()`, fechas con `YYYY`, `oEdicion` que conserva el artículo anterior, existencia 0 y condiciones mal escritas, cliente `opp` e índices, y cierre determinista de conexiones con eliminación de `finalize()` (D-010).
+  - Fase 3: el catálogo y la lista de administración, si existía.
+  - Fase 4: `README.md`, `CHANGELOG.md` y `docs/resumen-presentacion.md`.
+- **Decisión del autor:**
+  - **Fase 2b:** queda solo `PreparedStatement` en las consultas de listar y buscar de `Articulo`, porque la usa la fase 3. Se eliminan las demás tareas, incluidos el cierre determinista y la eliminación de `finalize()`.
+  - **Fase 3:** solo el catálogo (`ConsultaArticulos` y `consultarCatalogo.xhtml`).
+  - **Fase 4:** se quita `docs/resumen-presentacion.md`. `README.md` y `CHANGELOG.md` tendrán una sección "Problemas conocidos" con los errores del original que no se corrigen y su ubicación en el código: fechas con `YYYY`, `oEdicion` que conserva el artículo anterior, existencia 0, cliente `opp` sin usuario, SQL concatenado en alta, cambio y baja, contraseñas en texto plano y `finalize()`.
+- **Por qué:** el enunciado exige que la aplicación migrada tenga el mismo comportamiento que la original y no pide corregir sus errores. Corregirlos cambiaría ese comportamiento sin que nadie lo haya pedido. La única corrección que se mantiene es la que necesita la funcionalidad nueva: el filtrado de la fase 3 tiene que pasar texto del usuario a la consulta, y eso exige parámetros en lugar de SQL concatenado. Los errores no corregidos quedan documentados para quien mantenga la aplicación.
+- **Consecuencias:**
+  - El aviso de `finalize()` (`AccesoDatos.java:57`, D-010) queda permanente y pasa a "Problemas conocidos".
+  - Las pruebas que fijan errores del original (F2, F4, F5, F8, S1 y S2, D-013) no cambian, salvo las de listar y buscar con apóstrofo que toque la 2b.1.
+  - Las correcciones D1 y D2 (D-016 y D-017) se mantienen: eran diferencias introducidas por Faces 4 y CDI, no errores del original.
+- **Qué se cambió:** `CLAUDE.md`, en las fases 2b, 3 y 4. El plan de `docs/01-diagnostico.md` (sección 11) conserva la lista de 2b anterior como estimación original y no se reescribió.
