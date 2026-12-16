@@ -95,3 +95,28 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - Una prueba temporal, fuera del repositorio, serializa y deserializa `Identificado` con `Usuario`, `Identificado` con `Cliente` y `EdicionArticulo` con `Articulo`, con `oAD` en `null` y con `oAD` asignado. Antes del cambio, los 6 casos fallan con `NotSerializableException` (`modelo.Usuario`, `modelo.Cliente` y `modelo.Articulo`). Después, los 6 pasan y conservan la clave, el tipo de usuario, `isAdministrador`, `isCliente` y los campos del artículo, y `oAD` vale `null` tras deserializar.
   - `javac -Xlint:serial` solo avisa de `ConsultaArticulos`.
   - La pasivación real en GlassFish no se probó; el despliegue es la tarea 2.12.
+
+## D-007. Descriptores: `web.xml` 6.0, `beans.xml` y `glassfish-web.xml` (tarea 2.6)
+
+- **Qué había:**
+  - `WEB-INF/web.xml` versión 3.0, con el espacio de nombres `http://java.sun.com/xml/ns/javaee`.
+  - `META-INF/context.xml` de Tomcat: `<Context antiJARLocking="true" path="/proyectoUII"/>`.
+  - No había `beans.xml`.
+- **Qué se cambió:**
+  - `web.xml`: solo la cabecera (línea 2), que pasa a `version="6.0"` con el espacio de nombres `https://jakarta.ee/xml/ns/jakartaee` y el esquema `web-app_6_0.xsd`. El contenido se conserva igual: `PROJECT_STAGE` `Development`, `FacesServlet` con `load-on-startup` 1, mapeo `/faces/*`, sesión de 30 minutos y página de bienvenida `faces/index.xhtml`.
+  - `WEB-INF/beans.xml` nuevo: CDI 4.0 con `bean-discovery-mode="annotated"`.
+  - `WEB-INF/glassfish-web.xml` nuevo: `context-root` `/proyectoUII`, con el DOCTYPE que el propio GlassFish 7.1.1 trae en `lib/dtds/glassfish-web-app_3_0-1.dtd`.
+  - Se eliminó `META-INF/context.xml` (y la carpeta `META-INF/` de `src/main/webapp`, que quedó vacía). El original en `Proyecto/` lo conserva.
+- **Por qué:**
+  - Servlet 6.0 es la versión de Jakarta EE 10.
+  - `beans.xml` con `annotated` deja explícito qué clases son beans: solo las que llevan una anotación de ámbito, como los 4 beans de `modelo.jbs`. Es el modo por omisión de CDI 4.0; el archivo documenta la decisión y evita que alguien lo cambie a `all` sin darse cuenta.
+  - `context.xml` solo lo lee Tomcat. GlassFish lo ignora, y `antiJARLocking` ni siquiera existe desde Tomcat 8. En GlassFish, la ruta de contexto se fija en `glassfish-web.xml`. Ahí se mantiene `/proyectoUII`, que coincide con el `path` de 2012, con el nombre del WAR (`finalName`) y con las URL de la matriz de flujos.
+- **Comportamiento conservado a propósito:** con el `FacesServlet` declarado en `web.xml`, Faces 4.0 no agrega mapeos automáticos, así que se sigue usando solo `/faces/*`. Pedir `/proyectoUII/index.xhtml` sin `/faces/` seguirá devolviendo el código fuente de la vista, como en el original (hallazgo de `web.xml:12-15` en el diagnóstico). Se comprueba en la tarea 2.12 y no se corrige en la fase 2.
+- **Alternativas descartadas:**
+  - Mantener `context.xml` junto a `glassfish-web.xml`: sería configuración muerta en GlassFish. Si algún día se despliega en Tomcat, el original está en `Proyecto/`.
+  - `bean-discovery-mode="all"`: convertiría en beans también `Articulo`, `Usuario`, `Cliente`, etc., que no lo son en el original.
+  - Agregar `parameter-encoding` u otras opciones de GlassFish: no estaban en el original. Se evaluarán solo si la verificación de la tarea 2.12 muestra diferencias con los acentos.
+- **Verificación:**
+  - `xmllint --nonet` con los esquemas y el DTD que trae GlassFish 7.1.1: `web.xml` (contra `web-app_6_0.xsd`), `beans.xml` (contra `beans_4_0.xsd`) y `glassfish-web.xml` (contra su DTD) validan. Como control negativo, un `web.xml` con un elemento mal escrito no valida.
+  - Con JDK 17, `mvn -B clean package` termina con `BUILD SUCCESS`. El WAR contiene `WEB-INF/web.xml`, `WEB-INF/beans.xml` y `WEB-INF/glassfish-web.xml`, y ya no `META-INF/context.xml`.
+  - Todavía no se ha desplegado (tarea 2.12).
