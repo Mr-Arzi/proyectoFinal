@@ -120,3 +120,17 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - `xmllint --nonet` con los esquemas y el DTD que trae GlassFish 7.1.1: `web.xml` (contra `web-app_6_0.xsd`), `beans.xml` (contra `beans_4_0.xsd`) y `glassfish-web.xml` (contra su DTD) validan. Como control negativo, un `web.xml` con un elemento mal escrito no valida.
   - Con JDK 17, `mvn -B clean package` termina con `BUILD SUCCESS`. El WAR contiene `WEB-INF/web.xml`, `WEB-INF/beans.xml` y `WEB-INF/glassfish-web.xml`, y ya no `META-INF/context.xml`.
   - Todavía no se ha desplegado (tarea 2.12).
+
+## D-008. Espacios de nombres Jakarta en las vistas (tarea 2.7)
+
+- **Qué había:** las 16 vistas y plantillas `.xhtml` (7 en `src/main/webapp/` y 9 en `WEB-INF/facelets/templates/`, incluidas las que no se usan: `consultarCatalogo_1`, `consultarCatalogo_2` y `registrarCliente`) declaraban 39 espacios de nombres con URI de Sun: `http://java.sun.com/jsf/html` (16), `http://java.sun.com/jsf/facelets` (10), `http://java.sun.com/jsf/core` (7) y `http://java.sun.com/jsp/jstl/core` (6).
+- **Qué se cambió:** solo esas 39 URI, por las de Faces 4.0: `jakarta.faces.html`, `jakarta.faces.facelets`, `jakarta.faces.core` y `jakarta.tags.core`. Los prefijos (`h`, `ui`, `f`, `c`), el contenido y los finales de línea quedan igual: `plantilla.xhtml` y `plantillaIndex.xhtml` siguen en CRLF y las otras 14 en LF. No queda ninguna referencia a `java.sun.com` en `src/main/webapp`.
+- **Por qué:** Faces 4.0 introduce los URN `jakarta.*` como nombres oficiales de las bibliotecas de etiquetas. Las URI antiguas siguen aceptándose por compatibilidad, pero están obsoletas y se pueden retirar en versiones futuras. `jakarta.tags.core` es la URI de JSTL 3.0. Las etiquetas `c:` de las vistas las procesa el propio Facelets de Mojarra, así que no hace falta ninguna biblioteca más en el WAR.
+- **Alternativa descartada:** las URI `http://xmlns.jcp.org/jsf/*` de JSF 2.2 a 3.0: también están obsoletas en Faces 4.0.
+- **Verificación:**
+  - Después del reemplazo, `grep java.sun.com` en `src/main/webapp` no encuentra nada, y hay 39 declaraciones `jakarta.*` (16/10/7/6).
+  - El `git diff` tiene 39 líneas cambiadas en 16 archivos, y cada una solo difiere en la URI.
+  - El número de retornos de carro de cada archivo no cambió.
+  - Las 16 vistas son XML bien formado, igual que las originales: `xmllint --nonet --loaddtd` da 0 errores en las nuevas y en las de `Proyecto/`. Se resolvió el DTD de XHTML con `com/sun/faces/xhtml/default.dtd`, el que usa Facelets dentro del `jakarta.faces.jar` de GlassFish 7.1.1. Sin ese DTD salen 82 errores, que son solo entidades HTML como `&aacute;` o `&nbsp;`.
+  - Con JDK 17, `mvn -B clean package` termina con exit 0.
+  - El renderizado de las vistas no se ha comprobado; se verifica al desplegar (tarea 2.12).
