@@ -1,0 +1,36 @@
+# Salidas de construcción (Ant de NetBeans y Maven)
+build/
+dist/
+target/
+
+# Configuración local de NetBeans (rutas de la máquina del autor)
+**/nbproject/private/
+
+# Sesiones serializadas del servidor
+sesiones/
+
+# Archivos de IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+nb-configuration.xml
+nbactions.xml
+
+# Respaldos automáticos de Visual Paradigm
+*.vpp~*
+
+# Archivos del sistema operativo y de editores
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+
+# Hooks y telemetría de la extensión Copilot App Modernization (ajenos a la aplicación)
+.github/modernize/
+
+# Instrucciones locales del asistente
+/CLAUDE.md
