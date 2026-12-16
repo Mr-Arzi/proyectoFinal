@@ -481,3 +481,38 @@ Funcionalidad nueva de la fase 3. En el `CHANGELOG.md` va en v2.1, bajo "Agregad
   - `mvn -B clean verify` → 49 pruebas unitarias (8 nuevas en `ConsultaArticulosTest`, con un `Articulo` simulado) y 40 de integración, 0 fallos.
   - **Desplegado en GlassFish 7.1.1:** `herramientas/verificar_flujos.py` termina con código 0 (38 coinciden, 1 no alcanzable). La vista todavía no cambia y el catálogo sigue mostrando los 4 artículos, ahora ordenados por clave, que es el mismo orden que daba la consulta sin `ORDER BY`.
   - **Parámetros en la URL**, aunque aún no haya formulario: `?tam=2` → SW00001 y SW00002; `?tam=2&pagina=2` → SW00003 y SW00004; `?nombre=office` → SW00001; `?pagina=99&tam=2` → última página (SW00003 y SW00004).
+
+## D-024. Filtro, total y paginador en `consultarCatalogo.xhtml` (tarea 3.3)
+
+Funcionalidad nueva de la fase 3. En el `CHANGELOG.md` va en v2.1, bajo "Agregado".
+
+- **Qué se agregó** (la vista sigue en LF; la tabla de artículos y sus botones no cambian):
+  - **Formulario de filtro** `<form id="filtro" method="get">` en HTML plano, con `action` igual a `#{facesContext.externalContext.requestContextPath}/faces/consultarCatalogo.xhtml`, la misma expresión que ya usa `plantilla.xhtml`:
+    - Campos `nombre`, `marca` y `tipo`, con `maxlength` 50, 50 y 10 como las columnas.
+    - Lista `tam` con 2, 5 y 10, que marca el tamaño elegido.
+    - Botón "Filtrar". Como no envía `pagina`, cambiar el filtro vuelve a la página 1.
+    - Enlace "Quitar filtro" (`h:link` a `consultarCatalogo` sin parámetros).
+  - **Bloque `paginacion`**, que solo se dibuja si la consulta funcionó, para conservar C-05:
+    - "Artículos encontrados: N. Página x de y."
+    - "< Anterior" y "Siguiente >" con `h:link` y `f:param` (filtro, tamaño y página ±1), desactivados en los extremos (`disabled`, que Faces dibuja como `span`).
+    - "No hay artículos que coincidan con el filtro." cuando el total es 0.
+  - **Formulario `articulos`:** campos ocultos `nombre`, `marca`, `tipo`, `tam` y `pagina`, con los valores de la página dibujada (D-023).
+  - **Estilos:** se reutilizan las clases `fondo2`, `submit2` y `txt*`, `h:panelGrid` y la capa `left`. No se tocaron la plantilla ni `estilos.css`.
+- **Por qué un formulario GET en HTML plano:** un `h:form` siempre envía por POST a la misma vista. Con GET, la URL refleja el filtro y la página (se puede guardar y compartir) y el bean de petición lee el estado de la URL. Facelets escapa las expresiones de los atributos, así que lo que escribe el usuario se devuelve escapado.
+- **Alternativas descartadas:**
+  - `h:form` con `h:inputText` y una acción: el filtro no quedaría en la URL y haría falta estado en la sesión.
+  - `h:selectOneMenu` para el tamaño: necesita un `h:form`.
+  - Paginador numerado (1, 2, 3…): con "Anterior" y "Siguiente", el total y la página actual se cumple el requisito.
+- **Verificación (JDK 17 + GlassFish 7.1.1):**
+  - La vista es XML bien formado (`xmllint` con el DTD de Mojarra).
+  - `mvn -B clean verify` → 49 + 40 pruebas, 0 fallos. Desplegado con `asadmin deploy --force=true`.
+  - Respuestas observadas:
+    - Sin parámetros: 4 artículos, "Página 1 de 1", los dos enlaces desactivados.
+    - `?tam=2`: SW00001 y SW00002, "Siguiente" con `nombre=&marca=&tipo=&tam=2&pagina=2`.
+    - `?tam=2&pagina=2`: SW00003 y SW00004, "Anterior" con `pagina=1`.
+    - `?nombre=zzz`: 0 artículos y el mensaje.
+    - `?tipo=ofimática`, con la URL codificada en UTF-8: SW00001.
+    - `?nombre=<b>"x`: el campo devuelve `value="&lt;b&gt;&quot;x"`.
+    - `?tam=10`: el `select` marca el 10.
+  - **Postback en una página filtrada** (`nombre=windows&marca=micro&tam=2`): el formulario `articulos` lleva los campos ocultos con esos valores y "Modificar" en la fila 1 abre SW00002, el artículo de esa fila.
+  - **Matriz completa** con el script sin cambios: 37 coinciden, 1 no alcanzable y 1 difiere. C-01 exige "sin botones" y ahora encuentra el botón público "Filtrar"; es el cambio buscado, no una regresión. El script se ajusta en la 3.4, junto con los flujos nuevos del filtro.
