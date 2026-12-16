@@ -75,3 +75,23 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - Buscar el bean por programa (`CDI.current().select(Identificado.class)`): hace lo mismo que `@Inject` con más código, y `CLAUDE.md` pide `@Inject`.
   - Mover la sesión a un nuevo ID tras el login (`changeSessionId`): corregiría la fijación de sesión, pero cambia el comportamiento. Queda fuera de la fase 2.
 - **Verificación:** con JDK 17, `mvn -B clean package` termina con exit 0 y `BUILD SUCCESS`, genera 14 clases con versión de bytecode 61 (Java 17) y empaqueta `target/proyectoUII.war`. Solo quedan los avisos de APIs obsoletas de `AccesoDatos` (tarea 2.8). Ni el despliegue ni el flujo de login se han ejecutado todavía: se verifican en la tarea 2.12 (flujos L de la matriz).
+
+## D-006. `Serializable` en el modelo y en los beans de sesión (tarea 2.5)
+
+- **Qué había:** los 4 beans ya implementaban `Serializable` desde 2012; solo `Identificado` y `LoginJB` declaraban `serialVersionUID`. `Usuario`, `Cliente` (que hereda de `Usuario`) y `Articulo` no eran serializables y guardan un campo `AccesoDatos oAD`, que contiene una `java.sql.Connection` (no serializable). Los beans de sesión guardan estos objetos: `Identificado.oUsu` es un `Usuario` o un `Cliente`, y `EdicionArticulo.oArticulo` es un `Articulo`.
+- **Qué se cambió:**
+  - `Usuario` y `Articulo` implementan `Serializable` y declaran `serialVersionUID = 1L`. `Cliente` es serializable por herencia y también declara `serialVersionUID = 1L`.
+  - El campo `oAD` pasa a ser `transient` en las tres clases (`Cliente` tiene su propio `oAD`, que oculta al de `Usuario`).
+  - `EdicionArticulo`, bean de sesión, declara `serialVersionUID = 1L`.
+- **Por qué:** CDI exige que los beans con ámbito de sesión se puedan pasivar, y GlassFish serializa la sesión al persistirla o replicarla. Que el bean implemente `Serializable` no basta: todo lo que contiene tiene que serializarse también. `oAD` se marca `transient` porque una conexión no se puede serializar. Normalmente vale `null` entre llamadas, pero si `conectar()` lanza una excepción queda asignado (`oAD = new AccesoDatos()` se ejecuta antes que `conectar()`). En ese caso, sin `transient`, la serialización fallaría.
+- **Mismo comportamiento:** mientras la sesión está en memoria no cambia nada; `transient` y `serialVersionUID` solo afectan a la serialización. Tras deserializar, `oAD` vale `null` y el siguiente acceso entra por la rama `if (oAD == null)`, que crea una conexión nueva, que es lo que ya pasa en el flujo normal.
+- **Alternativas descartadas:**
+  - Hacer `AccesoDatos` serializable: arrastraría la `Connection`, que no lo es.
+  - Quitar el campo `oAD` y usar una variable local: cambia el código de acceso a datos, que se rehace en la fase 2b con `PreparedStatement`.
+  - Agregar `serialVersionUID` a `ConsultaArticulos`: es de ámbito de petición y nunca se serializa. Queda el aviso `-Xlint:serial` correspondiente.
+  - `Venta` y `Direccion` no se tocan: no se usan y no se guardan en la sesión (decisión 3).
+- **Verificación (JDK 17):**
+  - `mvn -B clean package` termina con exit 0 y `BUILD SUCCESS`.
+  - Una prueba temporal, fuera del repositorio, serializa y deserializa `Identificado` con `Usuario`, `Identificado` con `Cliente` y `EdicionArticulo` con `Articulo`, con `oAD` en `null` y con `oAD` asignado. Antes del cambio, los 6 casos fallan con `NotSerializableException` (`modelo.Usuario`, `modelo.Cliente` y `modelo.Articulo`). Después, los 6 pasan y conservan la clave, el tipo de usuario, `isAdministrador`, `isCliente` y los campos del artículo, y `oAD` vale `null` tras deserializar.
+  - `javac -Xlint:serial` solo avisa de `ConsultaArticulos`.
+  - La pasivación real en GlassFish no se probó; el despliegue es la tarea 2.12.

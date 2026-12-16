@@ -7,6 +7,7 @@ import jakarta.inject.Named;
 @Named("oEdicion")
 @SessionScoped
 public class EdicionArticulo implements Serializable {
+    private static final long serialVersionUID = 1L;
     private String sOpe = "";
     private String claveArticulo = "";
     //private String sDescOpe = "";

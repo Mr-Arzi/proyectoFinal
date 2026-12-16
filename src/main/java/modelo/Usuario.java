@@ -1,12 +1,14 @@
 package modelo;
 
+import java.io.Serializable;
 import java.util.Vector;
 
-public class Usuario {
+public class Usuario implements Serializable {
+    private static final long serialVersionUID = 1L;
     protected String clave;
     protected String psswd;
     
-    AccesoDatos oAD = null;
+    transient AccesoDatos oAD = null;
     
     public void setClave(String clave) { this.clave = clave; }
     public String getClave() { return this.clave; }
