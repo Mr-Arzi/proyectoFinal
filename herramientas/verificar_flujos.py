@@ -2,7 +2,8 @@
 """Recorre la matriz de flujos de docs/01-diagnostico.md (sección 10) contra un despliegue real.
 
 Uso:
-    python3 herramientas/verificar_flujos.py [--base URL] [--grupos N,C,L,O]
+    python3 herramientas/verificar_flujos.py [--base URL] [--grupos N,C,L,O,E,A] [--registro server.log]
+    python3 herramientas/verificar_flujos.py --base-caida [--registro server.log]   (C-05 y L-09)
 
 Solo usa la biblioteca estándar de Python 3. Cada flujo actúa como un navegador: pide la
 página, lee el formulario de Faces (campos, jakarta.faces.ViewState y botón) y lo envía.
@@ -10,9 +11,15 @@ Compara lo observado con el resultado deducido del código de 2012 y escribe una
 Markdown con el estado de cada flujo: Coincide, Difiere o No alcanzable.
 
 C-02 cambia de forma temporal la fecha de un artículo en la base, con psql como
-usrtiendasw (la contraseña es la del script de 2012), y la restaura al terminar.
+usrtiendasw (la contraseña es la del script de 2012), y la restaura al terminar. Los flujos E
+dan de alta, cambian y dan de baja artículos a través de la aplicación: antes se guarda una
+copia de la tabla articulo (\\copy de psql) y al terminar se restaura y se comprueba que quede idéntica.
 Requisitos: la aplicación desplegada en --base, la base tiendasw cargada según
-docs/03-base-de-datos.md y psql en el PATH.
+docs/03-base-de-datos.md (sin cambios) y psql en el PATH. Con --registro, además se comprueban
+las trazas que la aplicación deja en el server.log de GlassFish.
+
+C-05 y L-09 necesitan la base detenida: se ejecutan aparte con --base-caida, que primero
+comprueba que PostgreSQL no responde.
 
 Termina con código 1 si algún flujo difiere del resultado esperado.
 """
@@ -49,6 +56,8 @@ class Pagina(HTMLParser):
         self._form = None
         self._enlace = None
         self._span = None
+        self._textarea = None
+        self.tipo = None
         self.feed(cuerpo)
         self.texto = html.unescape(re.sub(r"<[^>]+>", " ", cuerpo))
         self.texto = re.sub(r"\s+", " ", self.texto)
@@ -66,8 +75,9 @@ class Pagina(HTMLParser):
                 self._form["campos"].append({"nombre": a.get("name"), "tipo": tipo, "valor": a.get("value", ""),
                                              "id": a.get("id"), "deshabilitado": "disabled" in a})
         elif tag == "textarea" and self._form is not None:
-            self._form["campos"].append({"nombre": a.get("name"), "tipo": "textarea", "valor": "",
-                                         "id": a.get("id"), "deshabilitado": "disabled" in a})
+            self._textarea = {"nombre": a.get("name"), "tipo": "textarea", "valor": "",
+                              "id": a.get("id"), "deshabilitado": "disabled" in a}
+            self._form["campos"].append(self._textarea)
         elif tag == "a":
             self._enlace = {"href": a.get("href"), "onclick": a.get("onclick") or "", "texto": ""}
             self.enlaces.append(self._enlace)
@@ -86,8 +96,16 @@ class Pagina(HTMLParser):
             self._enlace = None
         elif tag == "span":
             self._span = None
+        elif tag == "textarea" and self._textarea is not None:
+            # Como el navegador: se descarta un salto de línea justo después de <textarea>.
+            valor = self._textarea["valor"]
+            self._textarea["valor"] = valor[2:] if valor.startswith("\r\n") else \
+                valor[1:] if valor.startswith("\n") else valor
+            self._textarea = None
 
     def handle_data(self, datos):
+        if self._textarea is not None:
+            self._textarea["valor"] += datos
         if self._enlace is not None:
             self._enlace["texto"] += datos
         if self._span is not None:
@@ -144,9 +162,12 @@ class Navegador:
         peticion = urllib.request.Request(url, data=cuerpo, headers={"Accept-Language": ACEPTA_IDIOMA})
         try:
             with self.abridor.open(peticion, timeout=30) as r:
-                return Pagina(r.geturl(), r.status, r.read().decode("utf-8", "replace"))
+                p = Pagina(r.geturl(), r.status, r.read().decode("utf-8", "replace"))
+                p.tipo = r.headers.get("Content-Type")
         except urllib.error.HTTPError as e:
-            return Pagina(url, e.code, e.read().decode("utf-8", "replace"))
+            p = Pagina(url, e.code, e.read().decode("utf-8", "replace"))
+            p.tipo = e.headers.get("Content-Type")
+        return p
 
     def get(self, ruta):
         return self._pedir(ruta)
@@ -167,6 +188,9 @@ class Navegador:
         for sufijo, valor in (valores or {}).items():
             nombre = next(c["nombre"] for c in formulario["campos"] if (c["id"] or "").endswith(sufijo))
             datos[nombre] = valor
+        for c in formulario["campos"]:  # el navegador envía los textarea con CRLF
+            if c["tipo"] == "textarea" and c["nombre"] in datos:
+                datos[c["nombre"]] = re.sub(r"\r\n|\r|\n", "\r\n", datos[c["nombre"]])
         if boton is not None:
             datos[boton[0]] = boton[1]
         if enlace is not None:  # h:commandLink: mojarra.jsfcljs(form, {'id':'id'}, '')
@@ -186,14 +210,33 @@ class Navegador:
 
 # ---------------------------------------------------------------- utilidades
 
-def psql(sql):
-    """Ejecuta SQL en tiendasw como usrtiendasw (la cuenta de la aplicación)."""
+def psql(*ordenes, transaccion=False, exigir=True):
+    """Ejecuta SQL u órdenes de psql en tiendasw como usrtiendasw (la cuenta de la aplicación)."""
     entorno = dict(os.environ, PGPASSWORD="usrtiendasw", PGCLIENTENCODING="UTF8")
-    r = subprocess.run(["psql", "-X", "-At", "-h", "localhost", "-U", "usrtiendasw", "-d", "tiendasw",
-                        "-v", "ON_ERROR_STOP=1", "-c", sql], capture_output=True, text=True, env=entorno)
-    if r.returncode != 0:
+    linea = ["psql", "-X", "-At", "-h", "localhost", "-U", "usrtiendasw", "-d", "tiendasw", "-v", "ON_ERROR_STOP=1"]
+    if transaccion:
+        linea.append("-1")
+    for o in ordenes:
+        linea += ["-c", o]
+    r = subprocess.run(linea, capture_output=True, text=True, env=entorno)
+    if exigir and r.returncode != 0:
         raise RuntimeError("psql: " + r.stderr.strip())
-    return r.stdout.strip()
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+class Registro:
+    """Líneas nuevas del server.log de GlassFish (opcional, con --registro)."""
+    ruta = None
+
+    def __init__(self):
+        self.inicio = os.path.getsize(self.ruta) if self.ruta else None
+
+    def nuevo(self):
+        if self.ruta is None:
+            return None
+        with open(self.ruta, "rb") as f:
+            f.seek(self.inicio)
+            return f.read().decode("utf-8", "replace")
 
 
 class Resultado:
@@ -460,29 +503,373 @@ def o01(base):
     return r
 
 
+# ---------------------------------------------------------------- flujos E (edición, administrador)
+
+# Mensaje de Development cuando almacena() devuelve "error" o "failure", que no tienen vista.
+SIN_NAVEGACION_EDICION = "No se puede encontrar el caso de navegación coincidente del ID de vista '/articuloEdicion.xhtml'"
+NUEVO = {"txtClave": "PRU0001", "txtNombre": "Prueba E-02 ñ", "txtMarca": "Marca", "txtCategoria": "Educativo",
+         "txtPrecio": "99.5", "txtExistencia": "3", "txtFecha": "2012-05-20", "txtRequisitosHW": "HW 1\nHW 2",
+         "txtRequisitosSW": "SW", "txtDescripcion": "Descripción con acentos: áéíóú"}
+
+
+def admin(base):
+    n = Navegador(base)
+    n.entrar("admin", "123456")
+    return n
+
+
+def catalogo(n):
+    p = n.get("faces/consultarCatalogo.xhtml")
+    return p, next(f for f in p.formularios if f["id"] == "articulos")
+
+
+def abrir_edicion(n, etiqueta, clave=None):
+    """Pulsa "Agregar", o "Modificar"/"Eliminar" en la fila del artículo indicado."""
+    p, f = catalogo(n)
+    botones = [b for b in f["botones"] if b[1] == etiqueta]
+    boton = botones[p.con_clase("txtClave").index(clave)] if clave else botones[0]
+    return n.enviar(p, f, boton=boton)
+
+
+def campos(p):
+    f = p.formulario_con_campo(":txtClave")
+    return {c["id"].split(":")[-1]: c for c in f["campos"] if c["id"]} if f else {}
+
+
+def guardar(n, p, valores):
+    f = p.formulario_con_campo(":txtClave")
+    return n.enviar(p, f, {":" + k: v for k, v in valores.items()}, boton=f["botones"][0])
+
+
+def titulo(p):
+    """Texto "${oEdicion.ope} artículo" del <p> de articuloEdicion.xhtml:12 (None si no está)."""
+    m = re.search(r"<p>([^<]*) artículo</p>", html.unescape(p.cuerpo))
+    return m.group(1) + " artículo" if m else None
+
+
+def es_catalogo(p):
+    return "Sólo los clientes registrados pueden comprar." in p.texto
+
+
+def bd(sql):
+    return psql(sql)
+
+
+def fila(clave):
+    """Huella de la fila completa (para comprobar que no cambió)."""
+    return bd(f"select md5(a::text) from articulo a where clave = '{clave}'")
+
+
+def se_queda_con_mensaje(r, q, etiqueta_ope, fragmento):
+    r.exigir(not es_catalogo(q) and titulo(q) == etiqueta_ope, f"no se queda en el formulario ({titulo(q)})")
+    vistos = q.mensajes_visibles()
+    r.exigir(len(vistos) == 1 and fragmento in vistos[0], f"mensajes de Development {vistos}")
+    return vistos
+
+
+def e01(base):
+    r, n = Resultado(), admin(base)
+    reg = Registro()
+    p = abrir_edicion(n, "Agregar")
+    c = campos(p)
+    r.exigir(titulo(p) == "insertar artículo", f"título {titulo(p)}")
+    r.exigir(p.botones("Agregar") != [], "falta el botón Agregar")
+    # Vacío, salvo precio y existencia: son float e int primitivos en Articulo y se dibujan como 0.0 y 0.
+    valores = {k: c[k]["valor"] for k in NUEVO}
+    r.exigir(valores == dict({k: "" for k in NUEVO}, txtPrecio="0.0", txtExistencia="0"), f"campos {valores}")
+    img = [urllib.parse.urlsplit(urllib.parse.urljoin(p.url, sin_sesion(i))).path for i in p.imagenes if "imagenes/" in i]
+    r.exigir(img == ["/proyectoUII/imagenes/.jpg"], f"imagen {img}")
+    codigo = n.estado_de(urllib.parse.urljoin(p.url, img[0])) if img else None
+    r.exigir(codigo == 404, f"la imagen vacía responde {codigo}")
+    # La traza la escribe e.printStackTrace() en System.err; se cuenta como dato (dónde acaba System.err
+    # depende de cómo se arrancó el servidor), no como requisito.
+    trazas = reg.nuevo().count("falta indicar clave") if reg.ruta else None
+    r.nota(f"\"insertar artículo\", botón Agregar, campos vacíos salvo precio 0.0 y existencia 0 (tipos primitivos); "
+           f"imagen {img[0] if img else '-'} → "
+           f"{codigo} (rota); " + (f"trazas de buscar() sin clave en server.log: {trazas}" if trazas is not None
+                                   else "server.log no comprobado"))
+    return r
+
+
+def e02(base):
+    r, n = Resultado(), admin(base)
+    q = guardar(n, abrir_edicion(n, "Agregar"), NUEVO)
+    claves = q.con_clase("txtClave")
+    r.exigir(es_catalogo(q) and "PRU0001" in claves and len(claves) == 5, f"catálogo {claves}")
+    guardado = bd("select concat_ws('|', nombre, fechasalida, precio, existencia, imagen, bajalogica, descripcion,"
+                  " replace(requisitoshw, chr(13), '\\r')) from articulo where clave = 'PRU0001'")
+    # Nota 1 del diagnóstico, con la región de la vista (es_ES, la de la JVM) y la JVM en UTC−6: "YYYY-MM-dd" lee
+    # 2012-05-20 como el lunes de la semana 1 de 2012 (2012-01-02T00:00Z) y insertar() lo guarda como 2012-01-01.
+    esperado = "Prueba E-02 ñ|2012-01-01|99.5|3|PRU0001|0|Descripción con acentos: áéíóú|HW 1\\r\nHW 2"
+    r.exigir(guardado == esperado, f"fila guardada {guardado!r}")
+    mostrada = dict(zip(claves, [t for t in q.con_clase("txtFecha") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t)]))
+    r.nota(f"fecha escrita 2012-05-20 → guardada {guardado.split('|')[1] if guardado else '-'} (patrón YYYY con la "
+           f"semana de es_ES, que empieza en lunes, y JVM en UTC−6; nota 1); el catálogo la muestra como {mostrada.get('PRU0001')}; imagen = clave; acentos y "
+           f"salto de línea (CRLF) conservados; se navega al catálogo con 5 artículos")
+    return r
+
+
+def alta_fallida(base, cambios, fragmento, clave_ausente=None):
+    r, n = Resultado(), admin(base)
+    valores = dict(NUEVO, **cambios)
+    q = guardar(n, abrir_edicion(n, "Agregar"), valores)
+    vistos = se_queda_con_mensaje(r, q, "insertar artículo", fragmento)
+    conservados = campos(q)
+    r.exigir(all(conservados[k]["valor"] == v for k, v in valores.items() if k in ("txtClave", "txtNombre")),
+             "el formulario no conserva lo escrito")
+    if clave_ausente:
+        r.exigir(bd(f"select count(*) from articulo where clave = '{clave_ausente}'") == "0", "se guardó")
+    r.nota(f"{cambios} → sigue en \"insertar artículo\" con lo escrito; lista \"Unhandled Messages\": "
+           f"{' / '.join(vistos)}; no se guarda nada")
+    return r
+
+
+def e03(base):
+    return alta_fallida(base, {"txtClave": "PRU0003", "txtNombre": ""}, ":txtNombre: Error de validación", "PRU0003")
+
+
+def e04(base):
+    return alta_fallida(base, {"txtClave": "PRU0004", "txtPrecio": "abc"}, ":txtPrecio:", "PRU0004")
+
+
+def e05(base):
+    return alta_fallida(base, {"txtClave": "PRU0005", "txtFecha": "20/05/2012"}, ":txtFecha:", "PRU0005")
+
+
+def e06(base):
+    return alta_fallida(base, {"txtClave": "PRU0006", "txtPrecio": "0"}, SIN_NAVEGACION_EDICION, "PRU0006")
+
+
+def e07(base):
+    antes = fila("SW00001")
+    r = alta_fallida(base, {"txtClave": "SW00001"}, SIN_NAVEGACION_EDICION)
+    r.exigir(fila("SW00001") == antes, "SW00001 cambió")
+    return r
+
+
+def e08(base):
+    return alta_fallida(base, {"txtClave": "PRU0008", "txtNombre": "O'Reilly"}, SIN_NAVEGACION_EDICION, "PRU0008")
+
+
+def e09(base):
+    r, n = Resultado(), admin(base)
+    p = abrir_edicion(n, "Modificar", "SW00002")
+    c = campos(p)
+    r.exigir(titulo(p) == "modificar artículo", f"título {titulo(p)}")
+    r.exigir(c["txtClave"]["valor"] == "SW00002" and c["txtClave"]["deshabilitado"], "clave")
+    r.exigir(c["txtNombre"]["valor"] == "Windows 7 Ultimate 32 & 64 bits", f"nombre {c['txtNombre']['valor']!r}")
+    r.exigir(c["txtFecha"]["valor"] == "2008-03-15", f"fecha {c['txtFecha']['valor']!r}")
+    r.exigir(p.botones("Modificar") != [], "falta el botón Modificar")
+    r.nota(f"\"modificar artículo\" con SW00002, clave deshabilitada, fecha {c['txtFecha']['valor']}, precio "
+           f"{c['txtPrecio']['valor']!r}, existencia {c['txtExistencia']['valor']}, botón Modificar")
+    return r
+
+
+def e10(base):
+    r, n = Resultado(), admin(base)
+    antes = (fila("SW00002"), bd("select fechasalida from articulo where clave = 'SW00002'"))
+    q = guardar(n, abrir_edicion(n, "Modificar", "SW00002"), {})
+    despues = (fila("SW00002"), bd("select fechasalida from articulo where clave = 'SW00002'"))
+    r.exigir(es_catalogo(q), "no navega al catálogo")
+    r.exigir(despues[1] == antes[1], f"fecha {antes[1]} → {despues[1]}")
+    r.exigir(despues[0] == antes[0], "la fila cambió")
+    r.nota(f"guardar sin cambios → catálogo; fecha {antes[1]} → {despues[1]} (se conserva con la JVM en UTC−6: "
+           f"modificar() suma un día a la medianoche GMT leída); el resto de la fila, idéntico (md5)")
+    return r
+
+
+def cambio_fallido(base, clave, cambios):
+    r, n = Resultado(), admin(base)
+    antes = fila(clave)
+    q = guardar(n, abrir_edicion(n, "Modificar", clave), cambios)
+    vistos = se_queda_con_mensaje(r, q, "modificar artículo", SIN_NAVEGACION_EDICION)
+    r.exigir(fila(clave) == antes, f"{clave} cambió")
+    r.nota(f"{clave} {cambios or 'sin cambios'} → sigue en \"modificar artículo\"; lista \"Unhandled Messages\": "
+           f"{' / '.join(vistos)}; la fila no cambia")
+    return r
+
+
+def e11(base):
+    return cambio_fallido(base, "SW00001", {"txtExistencia": "0"})
+
+
+def e12(base):
+    return cambio_fallido(base, "SW00003", {})
+
+
+def e13(base):
+    r, n = Resultado(), admin(base)
+    q = guardar(n, abrir_edicion(n, "Modificar", "SW00002"), {"txtFecha": "1999-01-02"})
+    f1 = bd("select fechasalida from articulo where clave = 'SW00002'")
+    r.exigir(es_catalogo(q) and f1 == "1999-01-02", f"1999-01-02 → {f1}")
+    # El convertidor lee la fecha a medianoche GMT; el validador la formatea en la zona de la JVM (UTC−6), así que
+    # 10000-01-01 llega como 9999-12-31 18:00 y pasa. Solo se rechaza a partir de 10000-01-02.
+    s = guardar(n, abrir_edicion(n, "Modificar", "SW00002"), {"txtFecha": "10000-01-01"})
+    f2 = bd("select fechasalida from articulo where clave = 'SW00002'")
+    r.exigir(es_catalogo(s) and f2 == "10000-01-01", f"10000-01-01 → {f2}")
+    t = guardar(n, abrir_edicion(n, "Modificar", "SW00002"), {"txtFecha": "10000-01-02"})
+    vistos = se_queda_con_mensaje(r, t, "modificar artículo", "fecha incorrecta")
+    f3 = bd("select fechasalida from articulo where clave = 'SW00002'")
+    r.exigir(f3 == "10000-01-01", f"10000-01-02 → {f3}")
+    r.nota(f"1999-01-02 → aceptada y guardada ({f1}); 10000-01-01 → aceptada y guardada ({f2}), porque en UTC−6 el "
+           f"validador ve 9999-12-31; 10000-01-02 → rechazada por ValidarFechaSalida ({' / '.join(vistos)})")
+    return r
+
+
+def e14(base):
+    r, n = Resultado(), admin(base)
+    p = abrir_edicion(n, "Eliminar", "SW00004")
+    c = campos(p)
+    r.exigir(titulo(p) == "eliminar artículo", f"título {titulo(p)}")
+    r.exigir(all(x["deshabilitado"] for k, x in c.items() if k.startswith("txt")), "hay campos editables")
+    r.exigir(c["txtClave"]["valor"] == "SW00004" and c["txtFecha"]["valor"] == "2010-07-21",
+             f"clave/fecha {c['txtClave']['valor']} {c['txtFecha']['valor']}")
+    r.exigir(p.botones("Eliminar") != [], "falta el botón Eliminar")
+    r.nota(f"\"eliminar artículo\" de solo lectura ({sum(k.startswith('txt') for k in c)} campos deshabilitados) con SW00004, fecha "
+           f"{c['txtFecha']['valor']} (patrón YYYY, correcta fuera de fin de diciembre), botón Eliminar")
+    return r
+
+
+def e15(base):
+    r, n = Resultado(), admin(base)
+    q = guardar(n, abrir_edicion(n, "Eliminar", "SW00004"), {})
+    claves = q.con_clase("txtClave")
+    r.exigir(es_catalogo(q) and "SW00004" not in claves, f"catálogo {claves}")
+    baja = bd("select bajalogica from articulo where clave = 'SW00004'")
+    r.exigir(baja == "1", f"bajalogica {baja}")
+    r.nota(f"Eliminar → catálogo sin SW00004 ({len(claves)} artículos); en la base bajalogica = {baja} (baja lógica)")
+    return r
+
+
+def e16(base):
+    r, n = Resultado(), admin(base)
+    abrir_edicion(n, "Modificar", "SW00001")
+    menu_catalogo = n.get("").enlace("Consultar catálogo")
+    n.get(menu_catalogo["href"])
+    p = abrir_edicion(n, "Modificar", "SW00002")
+    c = campos(p)
+    r.exigir(c["txtClave"]["valor"] == "SW00001", f"muestra {c['txtClave']['valor']}")
+    r.nota(f"Modificar SW00001, menú Consultar catálogo, Modificar SW00002 → el formulario muestra "
+           f"{c['txtClave']['valor']} ({c['txtNombre']['valor']}): oEdicion conserva el artículo anterior (F3)")
+    return r
+
+
+# ---------------------------------------------------------------- flujos A (acceso directo y sesión)
+
+def a01(base):
+    r, n = Resultado(), Navegador(base)
+    p = n.get("faces/articuloEdicion.xhtml")
+    r.exigir("Sección restringida" in p.texto and p.enlace("Menú principal") is not None, "falta la restricción")
+    r.exigir(titulo(p) == " artículo", f"título {titulo(p)!r}")  # "${oEdicion.ope} artículo" con ope vacío
+    r.exigir(campos(p) == {}, "se dibuja un formulario")
+    r.nota(f"GET sin sesión → {p.estado}, \"Sección restringida\" con el enlace \"Menú principal\"; título "
+           f"\"{titulo(p)}\" (ope vacío); sin formulario")
+    return r
+
+
+def a02(base):
+    r, n = Resultado(), admin(base)
+    p = n.get("faces/articuloEdicion.xhtml")
+    r.exigir("No existe el artículo" in p.texto and campos(p) == {}, "falta \"No existe el artículo\"")
+    r.nota(f"GET con sesión de admin recién iniciada → {p.estado}, \"No existe el artículo\", sin formulario")
+    return r
+
+
+def a03(base):
+    r, n = Resultado(), admin(base)
+    abrir_edicion(n, "Modificar", "SW00001")
+    p = n.get("faces/articuloEdicion.xhtml")
+    c = campos(p)
+    r.exigir(titulo(p) == "modificar artículo" and c.get("txtClave", {}).get("valor") == "SW00001",
+             f"{titulo(p)} {c.get('txtClave', {}).get('valor')}")
+    r.nota("tras abandonar \"Modificar\" en SW00001, GET por URL → formulario \"modificar artículo\" con SW00001")
+    return r
+
+
+def a04(base):
+    r, n = Resultado(), Navegador(base)
+    p = n.get("articuloEdicion.xhtml")
+    crudo = "<ui:composition" in p.cuerpo and "#{oEdicion.articulo.clave}" in p.cuerpo
+    r.exigir(p.estado == 200 and crudo, f"estado {p.estado}, fuente sin procesar: {crudo}")
+    r.nota(f"GET /proyectoUII/articuloEdicion.xhtml → {p.estado}, Content-Type {p.tipo}; el cuerpo es el fuente "
+           f"XHTML sin procesar ({len(p.cuerpo)} caracteres, con <ui:composition> y las expresiones #{{...}}) (S6)")
+    return r
+
+
+def a05(base):
+    r, n = Resultado(), Navegador(base)
+    p = n.get("WEB-INF/web.xml")
+    r.exigir(p.estado == 404, f"estado {p.estado}")
+    r.nota(f"GET /proyectoUII/WEB-INF/web.xml → {p.estado}")
+    return r
+
+
+def a06(base):
+    r, n = Resultado(), admin(base)
+    reg = Registro()
+    p, f = catalogo(n)
+    n.cookies.clear()  # la sesión deja de existir para el servidor, como al caducar
+    boton = [b for b in f["botones"] if b[1] == "Modificar"][0]
+    q = n.enviar(p, f, boton=boton)
+    r.exigir("ViewExpiredException" in q.texto, "no aparece ViewExpiredException")
+    m = re.search(r"<title>([^<]*)</title>", q.cuerpo)
+    en_registro = None
+    if reg.ruta:
+        en_registro = "ViewExpiredException" in reg.nuevo()
+        r.exigir(en_registro, "server.log sin ViewExpiredException")
+    r.nota(f"postback sin la cookie de sesión → {q.estado}, página de error de Mojarra en Development (título "
+           f"\"{m.group(1).strip() if m else '-'}\") con jakarta.faces.application.ViewExpiredException y su detalle"
+           + ("; también en server.log" if en_registro else ""))
+    return r
+
+
+# ---------------------------------------------------------------- base caída (--base-caida)
+
+def c05(base):
+    r, n = Resultado(), Navegador(base)
+    reg = Registro()
+    p = n.get("faces/consultarCatalogo.xhtml")
+    r.exigir(p.estado == 200 and es_catalogo(p), f"estado {p.estado}")
+    r.exigir(p.con_clase("txtClave") == [] and p.mensajes_visibles() == [], "la tabla no está vacía o hay mensajes")
+    traza = reg.nuevo()
+    trazas = traza.count("PSQLException") if traza is not None else None
+    r.nota(f"GET catálogo → {p.estado}, tabla vacía (0 artículos), sin mensaje visible"
+           + (f"; PSQLException en server.log: {trazas}" if trazas is not None else ""))
+    return r
+
+
+def l09(base):
+    r = login_fallido(base, "admin", "123456", "admin", SIN_NAVEGACION)
+    r.nota("login() captura la excepción de conexión y devuelve \"error\", que no tiene vista")
+    return r
+
+
 FLUJOS = {
     "N-01": n01, "N-02": n02, "N-03": n03,
     "C-01": c01, "C-02": c02, "C-03": c03, "C-04": c04,
     "L-01": l01, "L-02": l02, "L-03": l03, "L-04": l04, "L-05": l05, "L-06": l06, "L-07": l07, "L-08": l08,
     "L-10": l10,
     "O-01": o01,
+    "E-01": e01, "E-02": e02, "E-03": e03, "E-04": e04, "E-05": e05, "E-06": e06, "E-07": e07, "E-08": e08,
+    "E-09": e09, "E-10": e10, "E-11": e11, "E-12": e12, "E-13": e13, "E-14": e14, "E-15": e15, "E-16": e16,
+    "A-01": a01, "A-02": a02, "A-03": a03, "A-04": a04, "A-05": a05, "A-06": a06,
 }
+FLUJOS_BASE_CAIDA = {"C-05": c05, "L-09": l09}
 
 
-def main():
-    a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    a.add_argument("--base", default="http://localhost:8080/proyectoUII")
-    a.add_argument("--grupos", default="N,C,L,O", help="letras de los flujos a ejecutar, separadas por comas")
-    args = a.parse_args()
-    grupos = {g.strip() for g in args.grupos.split(",")}
+def respaldar_articulos(ruta):
+    psql(f"\\copy articulo to '{ruta}'")
+
+
+def restaurar_articulos(ruta):
+    psql("delete from articulo", f"\\copy articulo from '{ruta}'", transaccion=True)
+
+
+def ejecutar(flujos, base):
     difieren = 0
-    print(f"Base: {args.base} | Accept-Language: {ACEPTA_IDIOMA} | fecha: {date.today().isoformat()}\n")
-    print("| ID | Estado | Resultado observado |\n|---|---|---|")
-    for ident, flujo in FLUJOS.items():
-        if ident[0] not in grupos:
-            continue
+    for ident, flujo in flujos.items():
         try:
-            r = flujo(args.base)
+            r = flujo(base)
             estado = getattr(r, "estado", None) or ("Difiere" if r.diferencias else "Coincide")
             texto = "; ".join(r.notas)
             if r.diferencias:
@@ -490,7 +877,47 @@ def main():
         except Exception as e:  # un fallo del propio flujo también es una diferencia
             estado, texto = "Difiere", f"excepción en el script: {e!r}"
         difieren += estado == "Difiere"
-        print(f"| {ident} | {estado} | {texto.replace('|', '/')} |")
+        print(f"| {ident} | {estado} | {texto.replace('|', '/')} |", flush=True)
+    return difieren
+
+
+def main():
+    import tempfile
+    a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    a.add_argument("--base", default="http://localhost:8080/proyectoUII")
+    a.add_argument("--grupos", default="N,C,L,O,E,A", help="letras de los flujos a ejecutar, separadas por comas")
+    a.add_argument("--registro", help="server.log de GlassFish, para comprobar las trazas de la aplicación")
+    a.add_argument("--base-caida", action="store_true", help="ejecutar solo C-05 y L-09 (PostgreSQL detenido)")
+    args = a.parse_args()
+    Registro.ruta = args.registro
+    print(f"Base: {args.base} | Accept-Language: {ACEPTA_IDIOMA} | fecha: {date.today().isoformat()}\n")
+    print("| ID | Estado | Resultado observado |\n|---|---|---|")
+    if args.base_caida:
+        if psql("select 1", exigir=False) is not None:
+            sys.exit("PostgreSQL responde: deténgalo antes de usar --base-caida")
+        sys.exit(1 if ejecutar(FLUJOS_BASE_CAIDA, args.base) else 0)
+    grupos = {g.strip() for g in args.grupos.split(",")}
+    flujos = {k: v for k, v in FLUJOS.items() if k[0] in grupos}
+    respaldo = None
+    if "E" in grupos:
+        inicial = psql("select count(*), sum(bajalogica) from articulo")
+        if inicial != "4|0":
+            sys.exit(f"La tabla articulo no está en el estado de llenado.sql (artículos|bajas = {inicial})")
+        respaldo = tempfile.NamedTemporaryFile(prefix="articulo-", suffix=".copy", delete=False).name
+        respaldar_articulos(respaldo)
+    try:
+        difieren = ejecutar(flujos, args.base)
+    finally:
+        if respaldo:
+            restaurar_articulos(respaldo)
+            comprobacion = respaldo + ".despues"
+            respaldar_articulos(comprobacion)
+            igual = sorted(open(respaldo, "rb").read().splitlines()) == sorted(open(comprobacion, "rb").read().splitlines())
+            os.remove(comprobacion)
+            os.remove(respaldo)
+            print(f"\nTabla articulo restaurada tras los flujos E: {'idéntica a la copia previa' if igual else 'DISTINTA'}")
+            if not igual:
+                difieren += 1
     sys.exit(1 if difieren else 0)
 
 

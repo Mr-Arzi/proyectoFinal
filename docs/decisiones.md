@@ -348,3 +348,26 @@ Diferencia causada por **CDI** (el cambio de la tarea 2.4), no un error del orig
   - `herramientas/verificar_flujos.py` termina con código 0: O-01 coincide (tras el logout, el menú dice "Login", sin "Bienvenido admin"; el `JSESSIONID` es nuevo).
   - Prueba adicional: login, logout y un nuevo login en el mismo navegador muestran "Logout" y "Bienvenido admin", y `login.xhtml` dice "El usuario ya se identificó como admin".
   - En `server.log` solo están las 2 `SEVERE` conocidas de `f:validateLength`.
+
+## D-018. Verificación de los flujos E y A, y de la base caída (tarea 2.12c)
+
+- **Qué se hizo:** se amplió `herramientas/verificar_flujos.py` con los 16 flujos de edición (E), los 6 de acceso (A), y C-05 y L-09 detrás de `--base-caida`. También se añadió:
+  - La lectura de `textarea`, que se envían con CRLF como un navegador.
+  - El tipo de contenido de las respuestas.
+  - La opción `--registro` para contar las trazas de `server.log`.
+  - El respaldo y la restauración de la tabla `articulo` alrededor de los flujos E.
+  Resultado final en el entorno E1: **40 coinciden, 0 difieren y 1 no es alcanzable** (C-04). Detalle en `docs/02-verificacion.md`.
+- **Decisiones del autor:**
+  - **Base caída:** el autor detuvo PostgreSQL (`sudo systemctl stop postgresql`), en lugar de simularlo cambiando la contraseña de `usrtiendasw` o de dejar C-05 y L-09 sin ejecutar. El script comprueba antes que la base no responde: el puerto 5432 estaba cerrado.
+  - **Escrituras en la base:** los flujos E escriben en la base de desarrollo del autor, por la aplicación (alta `PRU0001`, cambios de `SW00002`, baja de `SW00004`), así que se protegen con una copia `\copy` de `articulo` que se restaura en un `finally`.
+- **Sesión expirada (A-06):** se simuló borrando la cookie de sesión antes del *postback*, en lugar de esperar los 30 minutos de `session-timeout`. Para el servidor es equivalente: la sesión ya no existe y la vista no se puede restaurar.
+- **Deducciones corregidas o precisadas** (`docs/02`, apartado 5): las fechas dependen de la región de la vista además de la zona horaria (E-02), el validador de fecha también se ve afectado por la zona (E-13), el alta muestra `0.0` y `0` (E-01), y se resuelven P1 (en la edición y en L-09), P2 (A-06) y P3 (A-04). En todas, el mecanismo es el mismo que en el original.
+- **Observación del entorno:** las trazas de `e.printStackTrace()` no llegan a `server.log`, porque el proceso del dominio escribe `System.err` en una tubería que nadie lee. No es un cambio de la aplicación, así que el script las cuenta como dato y no como requisito.
+- **Incidente durante la tarea:**
+  - Para diagnosticar E-13 se ejecutó un cambio de `SW00002` fuera del script, sin su respaldo automático, y quedó guardada la fecha `10000-01-01`.
+  - Se detectó al momento y se restauró la tabla desde la copia `\copy` tomada antes de empezar la 2.12c. El md5 del volcado en UTF-8 (`b09e1af7…`) quedó idéntico al inicial.
+  - Al terminar la ejecución completa se volvió a comprobar el mismo md5.
+- **Ajustes del script durante la tarea**, que no cambian los resultados de los flujos ya verificados:
+  - El título de la edición se lee del `<p>` exacto.
+  - En E-14 solo cuentan los campos `txt*` (el `ViewState` no es un campo del formulario).
+  - Las fechas esperadas de E-02 y E-13 se calcularon para `es_ES` y UTC−6 tras comprobarlo con `SimpleDateFormat`.

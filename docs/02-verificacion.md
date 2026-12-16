@@ -50,7 +50,7 @@ La columna "Flujo" repite la pantalla y la acción del diagnóstico; el resultad
 | C-02 | Catálogo | Ver un artículo con fecha futura | Coincide | sin leyenda con los datos del script; con SW00004 en 2030-07-21 (cambio temporal en la base, ya restaurado a 2010-07-21) aparece en rojo "* El producto aún no sale a la venta" solo en SW00004 | 2026-12-15 |
 | C-03 | Catálogo | Ver como administrador | Coincide (tras corregir D1) | imágenes {200: 15}; sesión de admin: mismos 4 artículos con botones {'Modificar': 4, 'Eliminar': 4, 'Agregar': 1, 'Enviar': 0} | 2026-12-15 |
 | C-04 | Catálogo | Ver como cliente | No alcanzable | no alcanzable con los datos del script: ningún cliente puede iniciar sesión (ver L-03 y F8) | 2026-12-15 |
-| C-05 | Catálogo | Ver con la base caída | Pendiente (2.12c): base caída | | |
+| C-05 | Catálogo | Ver con la base caída | Coincide | GET catálogo → 200, tabla vacía (0 artículos), sin mensaje visible; PSQLException en server.log: 0 | 2026-12-15 |
 | L-01 | Login | Iniciar sesión como administrador | Coincide | POST admin/123456 → 200, se dibuja index con la URL /faces/login.xhtml (forward); menú Inicio, Consultar catálogo, Logout y "Bienvenido admin"; imágenes {200: 8} | 2026-12-15 |
 | L-02 | Login | Contraseña incorrecta | Coincide (deducción corregida, P1) | POST 'admin'/'654321' → 200, sigue en login con usuario 'admin', contraseña vacía, lista "Unhandled Messages" de Development: No se puede encontrar el caso de navegación coincidente del ID de vista '/login.xhtml' para la acción {1}' con el resultado '{2}'; sin sesión iniciada | 2026-12-15 |
 | L-03 | Login | Iniciar sesión como cliente del script | Coincide (deducción corregida, P1) | POST 'opp026'/'123456' → 200, sigue en login con usuario 'opp026', contraseña vacía, lista "Unhandled Messages" de Development: No se puede encontrar el caso de navegación coincidente del ID de vista '/login.xhtml' para la acción {1}' con el resultado '{2}'; sin sesión iniciada | 2026-12-15 |
@@ -59,40 +59,42 @@ La columna "Flujo" repite la pantalla y la acción del diagnóstico; el resultad
 | L-06 | Login | Validación: usuario corto | Coincide (deducción corregida, P1) | POST 'ad'/'123456' → 200, sigue en login con usuario 'ad', contraseña vacía, lista "Unhandled Messages" de Development: j_idt31:txtCve: Error de validación: el largo es inferior que el mínimo permitido de '3' / nombre incorrecto; sin sesión iniciada | 2026-12-15 |
 | L-07 | Login | Validación: caracteres no permitidos | Coincide (deducción corregida, P1) | POST "adm'in"/'123456' → 200, sigue en login con usuario "adm'in", contraseña vacía, lista "Unhandled Messages" de Development: nombre incorrecto; sin sesión iniciada | 2026-12-15 |
 | L-08 | Login | Validación: contraseña fuera de rango | Coincide (deducción corregida, P1) | POST 'admin'/'12345' → 200, sigue en login con usuario 'admin', contraseña vacía, lista "Unhandled Messages" de Development: j_idt31:txtPwd: Error de validación: el largo es inferior que el mínimo permitido de '6' / contraseña incorrecta; sin sesión iniciada; POST 'admin'/'1234567890123' → 200, sigue en login con usuario 'admin', contraseña vacía, lista "Unhandled Messages" de Development: j_idt31:txtPwd: Error de validación: el largo es mayor que el máximo permitido de '12' / contraseña incorrecta; sin sesión iniciada | 2026-12-15 |
-| L-09 | Login | Base caída | Pendiente (2.12c): base caída | | |
+| L-09 | Login | Base caída | Coincide (deducción corregida, P1) | POST 'admin'/'123456' → 200, sigue en login con usuario 'admin', contraseña vacía, lista "Unhandled Messages" de Development: No se puede encontrar el caso de navegación coincidente del ID de vista '/login.xhtml' para la acción {1}' con el resultado '{2}'; sin sesión iniciada; login() captura la excepción de conexión y devuelve "error", que no tiene vista | 2026-12-15 |
 | L-10 | Login | Abrir `login` con sesión iniciada | Coincide | GET login con sesión de admin → "El usuario ya se identificó como admin", sin campos | 2026-12-15 |
 | O-01 | Cualquiera | "Logout" en el menú | Coincide (tras corregir D2) | clic en Logout (commandLink) → 200, se dibuja index con menú Inicio, Consultar catálogo, Login; JSESSIONID nuevo; la petición siguiente ya no tiene sesión iniciada (login vuelve a pedir usuario y contraseña) | 2026-12-15 |
-| E-01 | Catálogo → Edición | "Agregar" | Pendiente (2.12c) | | |
-| E-02 | Edición (alta) | Guardar datos válidos | Pendiente (2.12c) | | |
-| E-03 | Edición (alta) | Validación: campo obligatorio vacío | Pendiente (2.12c) | | |
-| E-04 | Edición (alta) | Conversión: precio o existencia no numéricos | Pendiente (2.12c) | | |
-| E-05 | Edición (alta) | Conversión: fecha con otro formato | Pendiente (2.12c) | | |
-| E-06 | Edición (alta) | Precio 0 | Pendiente (2.12c) | | |
-| E-07 | Edición (alta) | Clave duplicada | Pendiente (2.12c) | | |
-| E-08 | Edición (alta) | Texto con apóstrofo | Pendiente (2.12c) | | |
-| E-09 | Catálogo → Edición | "Modificar" en SW00002 | Pendiente (2.12c) | | |
-| E-10 | Edición (cambio) | Guardar sin cambios | Pendiente (2.12c) | | |
-| E-11 | Edición (cambio) | Guardar con existencia 0 | Pendiente (2.12c) | | |
-| E-12 | Catálogo → Edición | "Modificar" en AutoCAD (SW00003) y guardar | Pendiente (2.12c) | | |
-| E-13 | Edición (cambio) | Validador de fecha | Pendiente (2.12c) | | |
-| E-14 | Catálogo → Edición | "Eliminar" en SW00004 | Pendiente (2.12c) | | |
-| E-15 | Edición (baja) | Confirmar "Eliminar" | Pendiente (2.12c) | | |
-| E-16 | Edición → Catálogo → Edición | Abandonar un cambio y elegir otro artículo | Pendiente (2.12c) | | |
-| A-01 | Edición | Abrir por URL **sin sesión** | Pendiente (2.12c) | | |
-| A-02 | Edición | Abrir por URL como administrador, sin operación | Pendiente (2.12c) | | |
-| A-03 | Edición | Abrir por URL como administrador tras una edición abandonada | Pendiente (2.12c) | | |
-| A-04 | Cualquiera | Pedir la vista **sin `/faces/`** | Pendiente (2.12c) | | |
-| A-05 | — | Pedir un recurso protegido | Pendiente (2.12c) | | |
-| A-06 | Cualquiera | *Postback* tras 30 minutos de inactividad | Pendiente (2.12c) | | |
+| E-01 | Catálogo → Edición | "Agregar" | Coincide (deducción precisada) | "insertar artículo", botón Agregar, campos vacíos salvo precio 0.0 y existencia 0 (tipos primitivos); imagen /proyectoUII/imagenes/.jpg → 404 (rota); trazas de buscar() sin clave en server.log: 0 | 2026-12-15 |
+| E-02 | Edición (alta) | Guardar datos válidos | Coincide (deducción corregida, región) | fecha escrita 2012-05-20 → guardada 2012-01-01 (patrón YYYY con la semana de es_ES, que empieza en lunes, y JVM en UTC−6; nota 1); el catálogo la muestra como 2012-01-01; imagen = clave; acentos y salto de línea (CRLF) conservados; se navega al catálogo con 5 artículos | 2026-12-15 |
+| E-03 | Edición (alta) | Validación: campo obligatorio vacío | Coincide (deducción corregida, P1) | {'txtClave': 'PRU0003', 'txtNombre': ''} → sigue en "insertar artículo" con lo escrito; lista "Unhandled Messages": j_idt35:txtNombre: Error de validación: se necesita un valor.; no se guarda nada | 2026-12-15 |
+| E-04 | Edición (alta) | Conversión: precio o existencia no numéricos | Coincide (deducción corregida, P1) | {'txtClave': 'PRU0004', 'txtPrecio': 'abc'} → sigue en "insertar artículo" con lo escrito; lista "Unhandled Messages": j_idt35:txtPrecio: 'abc' debe ser un número formado por uno o varios dígitos.; no se guarda nada | 2026-12-15 |
+| E-05 | Edición (alta) | Conversión: fecha con otro formato | Coincide (deducción corregida, P1) | {'txtClave': 'PRU0005', 'txtFecha': '20/05/2012'} → sigue en "insertar artículo" con lo escrito; lista "Unhandled Messages": j_idt35:txtFecha: '20/05/2012' no se ha podido reconocer como fecha.; no se guarda nada | 2026-12-15 |
+| E-06 | Edición (alta) | Precio 0 | Coincide (deducción corregida, P1) | {'txtClave': 'PRU0006', 'txtPrecio': '0'} → sigue en "insertar artículo" con lo escrito; lista "Unhandled Messages": No se puede encontrar el caso de navegación coincidente del ID de vista '/articuloEdicion.xhtml' para la acción {1}' con el resultado '{2}'; no se guarda nada | 2026-12-15 |
+| E-07 | Edición (alta) | Clave duplicada | Coincide (deducción corregida, P1) | {'txtClave': 'SW00001'} → sigue en "insertar artículo" con lo escrito; lista "Unhandled Messages": No se puede encontrar el caso de navegación coincidente del ID de vista '/articuloEdicion.xhtml' para la acción {1}' con el resultado '{2}'; no se guarda nada | 2026-12-15 |
+| E-08 | Edición (alta) | Texto con apóstrofo | Coincide (deducción corregida, P1) | {'txtClave': 'PRU0008', 'txtNombre': "O'Reilly"} → sigue en "insertar artículo" con lo escrito; lista "Unhandled Messages": No se puede encontrar el caso de navegación coincidente del ID de vista '/articuloEdicion.xhtml' para la acción {1}' con el resultado '{2}'; no se guarda nada | 2026-12-15 |
+| E-09 | Catálogo → Edición | "Modificar" en SW00002 | Coincide | "modificar artículo" con SW00002, clave deshabilitada, fecha 2008-03-15, precio '5.000', existencia 13, botón Modificar | 2026-12-15 |
+| E-10 | Edición (cambio) | Guardar sin cambios | Coincide | guardar sin cambios → catálogo; fecha 2008-03-15 → 2008-03-15 (se conserva con la JVM en UTC−6: modificar() suma un día a la medianoche GMT leída); el resto de la fila, idéntico (md5) | 2026-12-15 |
+| E-11 | Edición (cambio) | Guardar con existencia 0 | Coincide (deducción corregida, P1) | SW00001 {'txtExistencia': '0'} → sigue en "modificar artículo"; lista "Unhandled Messages": No se puede encontrar el caso de navegación coincidente del ID de vista '/articuloEdicion.xhtml' para la acción {1}' con el resultado '{2}'; la fila no cambia | 2026-12-15 |
+| E-12 | Catálogo → Edición | "Modificar" en AutoCAD (SW00003) y guardar | Coincide (deducción corregida, P1) | SW00003 sin cambios → sigue en "modificar artículo"; lista "Unhandled Messages": No se puede encontrar el caso de navegación coincidente del ID de vista '/articuloEdicion.xhtml' para la acción {1}' con el resultado '{2}'; la fila no cambia | 2026-12-15 |
+| E-13 | Edición (cambio) | Validador de fecha | Coincide (deducción precisada) | 1999-01-02 → aceptada y guardada (1999-01-02); 10000-01-01 → aceptada y guardada (10000-01-01), porque en UTC−6 el validador ve 9999-12-31; 10000-01-02 → rechazada por ValidarFechaSalida (fecha incorrecta) | 2026-12-15 |
+| E-14 | Catálogo → Edición | "Eliminar" en SW00004 | Coincide | "eliminar artículo" de solo lectura (10 campos deshabilitados) con SW00004, fecha 2010-07-21 (patrón YYYY, correcta fuera de fin de diciembre), botón Eliminar | 2026-12-15 |
+| E-15 | Edición (baja) | Confirmar "Eliminar" | Coincide | Eliminar → catálogo sin SW00004 (4 artículos); en la base bajalogica = 1 (baja lógica) | 2026-12-15 |
+| E-16 | Edición → Catálogo → Edición | Abandonar un cambio y elegir otro artículo | Coincide | Modificar SW00001, menú Consultar catálogo, Modificar SW00002 → el formulario muestra SW00001 (Office 2010): oEdicion conserva el artículo anterior (F3) | 2026-12-15 |
+| A-01 | Edición | Abrir por URL **sin sesión** | Coincide | GET sin sesión → 200, "Sección restringida" con el enlace "Menú principal"; título " artículo" (ope vacío); sin formulario | 2026-12-15 |
+| A-02 | Edición | Abrir por URL como administrador, sin operación | Coincide | GET con sesión de admin recién iniciada → 200, "No existe el artículo", sin formulario | 2026-12-15 |
+| A-03 | Edición | Abrir por URL como administrador tras una edición abandonada | Coincide | tras abandonar "Modificar" en SW00001, GET por URL → formulario "modificar artículo" con SW00001 | 2026-12-15 |
+| A-04 | Cualquiera | Pedir la vista **sin `/faces/`** | Coincide (P3 resuelto) | GET /proyectoUII/articuloEdicion.xhtml → 200, Content-Type application/xhtml+xml; el cuerpo es el fuente XHTML sin procesar (13816 caracteres, con <ui:composition> y las expresiones #{...}) (S6) | 2026-12-15 |
+| A-05 | — | Pedir un recurso protegido | Coincide | GET /proyectoUII/WEB-INF/web.xml → 404 | 2026-12-15 |
+| A-06 | Cualquiera | *Postback* tras 30 minutos de inactividad | Coincide (P2 resuelto) | postback sin la cookie de sesión → 500, página de error de Mojarra en Development (título "Error - viewId:/consultarCatalogo.xhtml - No se pudo restablecer la vista /consultarCatalogo.xhtml.") con jakarta.faces.application.ViewExpiredException y su detalle; también en server.log | 2026-12-15 |
 
-Ejecuciones de los flujos N, C, L y O (`python3 herramientas/verificar_flujos.py --grupos N,C,L,O`, el 2026-12-15, entorno E1):
+Ejecuciones de `herramientas/verificar_flujos.py` el 2026-12-15 en el entorno E1:
 
 | Ejecución | WAR | Coinciden | Difieren | No alcanzable | Código de salida |
 |---|---|---|---|---|---|
 | 1 (tarea 2.12b) | commit `7cb77df` | 14 (7 con la deducción corregida, apartado 5) | 3: C-01 y C-03 (D1), O-01 (D2) | 1 (C-04) | 1 |
 | 2 (tarea 2.12b-2, tras D1 y D2) | commit `719f35b` | 16 | 0 | 1 (C-04) | 0 |
+| 3 (tarea 2.12c, todos los grupos: N, C, L, O, E y A) | commit `719f35b` | 38 | 0 | 1 (C-04) | 0 |
+| 4 (tarea 2.12c, `--base-caida`, PostgreSQL detenido por el autor) | commit `719f35b` | 2 (C-05 y L-09) | 0 | — | 0 |
 
-La tabla muestra la ejecución 2. En la 2.12b-fix-1 el script empezó a comprobar las imágenes también en N-01 (raíz y `/faces/index.xhtml`), N-03 y L-01; antes del arreglo, ese control negativo detectó D1 en esos tres flujos. C-05 y L-09 (base caída) se ejecutan en la 2.12c.
+La tabla muestra la ejecución 3 (y la 4 para C-05 y L-09). Resultado final de la matriz en el entorno E1: **40 coinciden, 0 difieren y 1 no es alcanzable** (C-04, ningún cliente puede iniciar sesión con los datos del script, F8). En la 2.12b-fix-1 el script empezó a comprobar las imágenes también en N-01 (raíz y `/faces/index.xhtml`), N-03 y L-01; antes del arreglo, ese control negativo detectó D1 en esos tres flujos.
 
 ## 4. Diferencias con el original (corregidas)
 
@@ -119,11 +121,27 @@ La tabla muestra la ejecución 2. En la 2.12b-fix-1 el script empezó a comproba
 | Formato del precio (C-01) | "depende del *locale* del navegador o de la JVM" | `3.000,00 $` (con espacio de no separación), igual con `Accept-Language` `es-MX`, `en-US` o sin la cabecera. Sin `faces-config.xml` no hay *locales* declarados y Faces usa la región de la JVM (`es_ES`) | Mismo mecanismo. El formato del original dependía de la región de su JVM, que no se puede determinar |
 | `;jsessionid` en la URL (N-02, N-03, L-01) | (no previsto) | En la primera respuesta de una sesión nueva, los enlaces y la acción de los formularios llevan `;jsessionid=…`, porque el contenedor aún no sabe si el navegador acepta cookies | Es el comportamiento estándar de la reescritura de URL de los contenedores de servlets. Sin ejecutar el original no se puede comparar |
 | Avisos en `server.log` | (no previsto) | 2 entradas `SEVERE` al construir `login.xhtml`: `rendered="${!oIdentificado.identificado}" Unhandled by MetaTagHandler for type jakarta.faces.validator.LengthValidator` (`login.xhtml:23` y `:28`, el atributo `rendered` de `f:validateLength`) | La misma comprobación existe en Mojarra 2.1.1 (`MetaRulesetImpl`: "Unhandled by MetaTagHandler for type") |
+| P1 en la edición (E-03 a E-08, E-11, E-12) y en L-09 | "sin mensaje visible" | La misma lista "Unhandled Messages": errores de `required` y de conversión (E-03 a E-05) y el mensaje de navegación sin coincidencia para `/articuloEdicion.xhtml` o `/login.xhtml` cuando `almacena()` o `login()` devuelven `error` (E-06 a E-08, E-11, E-12, L-09) | El mismo mecanismo de Mojarra 2.1.1 de la fila P1 |
+| Formulario de alta vacío (E-01) | "formulario vacío" | Vacío salvo precio `0.0` y existencia `0` | `precio` y `existencia` son `float` e `int` primitivos en `Articulo`; el valor por omisión se dibuja igual en JSF 2.1 |
+| Fecha del alta (E-02, nota 1) | Con UTC−6 se guarda `2011-12-31` | Se guarda `2012-01-01` y el catálogo la muestra así | El patrón `YYYY` lee el primer día de la semana 1 del año de semana **según la región de la vista**. Con `es_ES` (lunes, mínimo 4 días), `2012-05-20` pasa a `2012-01-02T00:00Z` y, en UTC−6, se guarda `2012-01-01`. El diagnóstico usó las reglas de EE. UU. (domingo, mínimo 1 día), que dan `2011-12-31`. Comprobado aparte con `SimpleDateFormat` en JDK 17 (`es_ES` → `2012-01-01`; `es_MX` y `en_US` → `2011-12-31`). Mismo mecanismo que el original: el resultado depende de la región y de la zona horaria del servidor, que en 2012 no se pueden determinar |
+| Validador de fecha (E-13, F7) | "nunca rechaza" | Acepta `1999-01-02` y también `10000-01-01`, que guarda como año 10000; rechaza `10000-01-02` con "fecha incorrecta" | `f:convertDateTime` lee la fecha a medianoche GMT y el validador la formatea en la zona de la JVM: en UTC−6, `10000-01-01` se ve como `9999-12-31`. Solo los años de 5 cifras ya en hora local se rechazan (pruebas unitarias de la 2.10, D-012). El código del validador es el mismo del original |
+| P2: sesión expirada (A-06) | "página de error del servidor, con detalle" | 500 con la página de error de Mojarra en *Development*: título "Error - viewId:/consultarCatalogo.xhtml - No se pudo restablecer la vista /consultarCatalogo.xhtml.", con `jakarta.faces.application.ViewExpiredException` y su detalle. También queda en `server.log` como `FATAL`. La expiración se simuló borrando la cookie de sesión antes del *postback*: para el servidor, la sesión ya no existe, igual que al caducar | Mismo mecanismo (`ViewExpiredException`); en el original la clase era `javax.faces.application.ViewExpiredException` |
+| P3: vista sin `/faces/` (A-04) | "fuente XHTML sin procesar" | 200, `Content-Type: application/xhtml+xml`, con el fuente completo (13 816 caracteres, con `<ui:composition>` y las expresiones `#{...}`) | Lo sirve el servlet por omisión del contenedor, igual que en 2012. Hallazgo S6; no se corrige en la fase 2 |
+| Trazas de `printStackTrace()` (E-01, E-07, E-08, C-05, L-09) | "con la traza en el registro" | Las excepciones ocurren (la página muestra su efecto), pero sus trazas no llegan a `server.log`. El proceso del dominio escribe `System.err` en una tubería que no lee ningún proceso, aunque `logging.properties` tiene `redirectStandardStreams=true` | Es cómo se arrancó el servidor, no la aplicación: el código sigue llamando a `e.printStackTrace()` como en 2012. En otro arranque (por ejemplo, `asadmin start-domain --verbose`) las trazas saldrían por la consola |
 
 ## 6. Cómo repetir la verificación
 
 ```bash
-python3 herramientas/verificar_flujos.py --base http://localhost:8080/proyectoUII --grupos N,C,L,O
+# Todos los flujos salvo la base caída (la base debe estar como la deja docs/03)
+python3 herramientas/verificar_flujos.py --base http://localhost:8080/proyectoUII \
+    --registro ~/servidores/glassfish-7.1.1/glassfish7/glassfish/domains/domain1/logs/server.log
+# Con PostgreSQL detenido (sudo systemctl stop postgresql): C-05 y L-09
+python3 herramientas/verificar_flujos.py --base-caida
 ```
 
-El script solo usa la biblioteca estándar de Python 3 y `psql`. Envía `Accept-Language: es-MX`. C-02 cambia de forma temporal la fecha de `SW00004` con `psql` como `usrtiendasw` y la restaura al terminar. Termina con código 1 si algún flujo difiere.
+- El script solo usa la biblioteca estándar de Python 3 y `psql`, y envía `Accept-Language: es-MX`.
+- **C-02** cambia de forma temporal la fecha de `SW00004` con `psql` como `usrtiendasw` y la restaura al terminar.
+- **Flujos E:** antes de ejecutarlos, el script comprueba que la tabla `articulo` está como la deja `llenado.sql` (4 artículos, ninguno dado de baja) y guarda una copia con `\copy`. Al terminar la restaura y comprueba que queda idéntica (en la ejecución 3: "idéntica a la copia previa"; además, el md5 del volcado en UTF-8 coincide con el tomado antes de empezar la 2.12c).
+- **`--base-caida`:** solo ejecuta C-05 y L-09, después de comprobar que PostgreSQL no responde.
+- **Fechas esperadas (E-02, E-10, E-13):** están calculadas para el entorno E1 (región `es_ES` y JVM en UTC−6).
+- **Código de salida:** 1 si algún flujo difiere.
