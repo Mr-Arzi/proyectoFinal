@@ -2,6 +2,14 @@
 
 Proyecto final: migración a Java 17 y Jakarta EE 10. Fase 1, diagnóstico.
 
+> **Cambios posteriores al plan (nota del 2026-12-16).** El resto del informe es el diagnóstico de la fase 1 y no se reescribió. Después de él cambió el alcance:
+>
+> - **GlassFish 8 y JDK 21 quedan fuera de alcance.** El único entorno es GlassFish 7.1.1 con JDK 17, porque el enunciado fija Java 17 y GlassFish 8 exige JDK 21. Se omitió la tarea 2.13 (`docs/decisiones.md`, D-019).
+> - **La fase 2b se redujo** a `PreparedStatement` en las consultas de listar y buscar de `Articulo`, que la fase 3 necesita. Las demás correcciones, incluida la 2b.8 sobre `finalize()`, no se hacen: esos errores del original se documentan en "Problemas conocidos" del `README.md` y del `CHANGELOG.md` (D-020).
+> - **La fase 3 se limitó al catálogo** (`ConsultaArticulos` y `consultarCatalogo.xhtml`) (D-020).
+>
+> Por eso el plan de la sección 11 incluye tareas y horas que no se ejecutaron. El resultado de la verificación está en `docs/02-verificacion.md`.
+
 | Dato | Valor |
 |---|---|
 | Versión analizada | Commit `11c97df`, etiqueta `v1.0-original-2012` |
