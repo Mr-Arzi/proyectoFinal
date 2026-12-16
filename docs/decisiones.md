@@ -13,3 +13,31 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - `CLAUDE.md` contiene instrucciones locales del asistente y no forma parte del entregable (decisión del autor).
 - **Alternativa descartada:** dejar `.github/modernize/` solo con los `.gitignore` internos de la extensión; se descartó porque la extensión puede regenerarlos o cambiarlos.
 - **Nota:** `.gitignore` no afecta a los archivos que ya están versionados. Dejar de versionarlos es la tarea 0.3 (`git rm --cached`). Siguen disponibles en el historial y en la etiqueta `v1.0-original-2012`.
+
+## D-002. Proyecto Maven en la raíz, copiado del original (tareas 1.7 y 2.1)
+
+- **Qué había:** el plan inicial era mover con `git mv` los fuentes de `Proyecto/proyectoUII/` (`src/java`, `src/conf`, `web`) a la estructura de Maven dentro de esa misma carpeta, y poner ahí el `pom.xml`.
+- **Qué se cambió:** el proyecto Maven va en la raíz del repositorio. Los fuentes se **copiaron** con `cp -a` a `src/main/java`, `src/main/resources` y `src/main/webapp` (351 archivos, commit `6307609`). `Proyecto/` queda intacto y solo se lee.
+- **Por qué:** el original de 2012 queda disponible tal cual en `develop`, sin tener que volver a la etiqueta `v1.0-original-2012`, y sirve de referencia para comparar el comportamiento. Cada diff de la migración muestra el cambio sobre la copia, mientras el original sigue a la vista.
+- **Verificación de la copia:** `diff -r` sin diferencias en los tres árboles, el mismo número de archivos con CRLF antes y después (14, 1 y 13), y `git status` sin cambios en `Proyecto/`.
+- **Alternativa descartada:** `git mv` dentro de `Proyecto/proyectoUII/`. Conservaba el historial de cada archivo como renombre, pero dejaba el original sin construcción posible (el `nbproject/project.properties` de NetBeans apunta a `src/java` y `web`) y mezclaba en la misma carpeta el proyecto viejo y el nuevo.
+- **Consecuencia:** el repositorio guarda dos copias de los fuentes. `git log --follow` sobre `src/main/...` no llega a la historia de `Proyecto/`; para ver el original se usa la ruta `Proyecto/proyectoUII/`.
+
+## D-003. `pom.xml` (tarea 2.2)
+
+- **Qué había:** construcción con Ant de NetBeans 7.2 (`nbproject/build-impl.xml`), con los JAR copiados a mano en el WAR: `jsf-api.jar`, `jsf-impl.jar`, `jstl.jar`, `standard.jar` y `postgresql-9.1-901.jdbc4.jar`. `src/conf/MANIFEST.MF` se usaba como manifiesto del WAR (`build-impl.xml:146` y `:983`).
+- **Qué se cambió:** `pom.xml` en la raíz:
+  - `packaging` `war`, `finalName` `proyectoUII`, `maven.compiler.release` 17 y codificación UTF-8 (la que declaraba NetBeans en `source.encoding`; los fuentes son ASCII o UTF-8).
+  - `jakarta.platform:jakarta.jakartaee-web-api:10.0.0` con alcance `provided`. Sustituye a `jsf-api`, `jsf-impl`, `jstl` y `standard`: Faces 4.0, CDI 4.0, Servlet 6.0 y la API de JSTL 3.0 vienen en ella, y GlassFish 7.1.1 aporta las implementaciones (Mojarra 4.0.15, Weld 5.1.6.Final y JSTL 3.0.2, según el `glassfish-parent` 7.1.1). Por eso ya no van JAR de JSF ni de JSTL en `WEB-INF/lib`.
+  - `org.postgresql:postgresql:42.7.15`, alcance `runtime`: el código carga el driver por nombre (`AccesoDatos.java:38`), así que no hace falta para compilar. Arrastra `checker-qual` 3.55.1, que el propio driver declara con alcance `runtime`; se deja.
+  - Versiones fijas de los plugins: clean 3.5.0, resources 3.5.0, compiler 3.16.0, surefire 3.6.1 y war 3.5.1. Sin fijarlas, Maven 3.8.7 usa las de su POM base (compiler 3.1, sin el parámetro `release`).
+  - `MANIFEST.MF` se excluye de los recursos y se usa como manifiesto del WAR (`maven-war-plugin` → `archive/manifestFile`), igual que en NetBeans. Si no, Maven lo copiaría a `WEB-INF/classes/MANIFEST.MF`.
+  - `groupId` `proyectouii` y `version` `2.0-SNAPSHOT`: el original no tenía coordenadas Maven. Son valores elegidos aquí y se pueden cambiar sin afectar a la aplicación.
+- **Por qué:** lo pide la tarea 2.2. Las versiones se comprobaron en Maven Central el 2026-12-15. Se eligieron las últimas versiones estables (no las betas 4.0.0) compatibles con el Maven instalado (3.8.7): surefire 3.7.0 exige Maven 3.9.0, por eso se quedó en 3.6.1, que exige 3.6.3.
+- **Alternativas descartadas:**
+  - `jakarta.jakartaee-web-api` 11.0.0, la más reciente: es Jakarta EE 11, que GlassFish 7.1.1 no implementa.
+  - Agregar JSTL por separado: no hace falta, porque `jakarta.jakartaee-web-api` 10.0.0 ya incluye `jakarta.servlet.jsp.jstl-api` 3.0.0.
+  - Dejar `MANIFEST.MF` en los recursos sin más: dejaba un archivo suelto en la raíz del classpath y el WAR no usaba el manifiesto del proyecto.
+- **Verificación (JDK 17, Maven 3.8.7):**
+  - `mvn clean package` falla al compilar, como se esperaba: 89 errores, todos por paquetes `javax.faces.*` y `javax.servlet.*` en 8 archivos (Maven imprime cada uno dos veces). `AccesoDatos.java` solo da los avisos de APIs obsoletas ya listados en el diagnóstico. Se corrige en la tarea 2.3 y el proyecto vuelve a compilar al terminar la 2.4.
+  - `mvn clean package -Dmaven.main.skip=true` genera `target/proyectoUII.war`: el mismo contenido que `src/main/webapp`, más `postgresql-42.7.15.jar` y `checker-qual-3.55.1.jar` en `WEB-INF/lib`, sin clases (no se compiló).
