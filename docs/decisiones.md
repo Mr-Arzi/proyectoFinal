@@ -203,3 +203,27 @@ Cada entrada indica qué había, qué se cambió, por qué y qué alternativa se
   - Al consultar con la salida redirigida, `psql` mostró `Ofim�tica`. La causa: si la salida no va a una terminal, `psql` usa la codificación del servidor. Los bytes guardados eran correctos (`4f66696de174696361`). Por eso el apartado 3.4 fija `PGCLIENTENCODING=UTF8`.
   - JDBC con `postgresql-42.7.15` y JDK 17, como `usrtiendasw`: `client_encoding` `UTF8`, `tipo` de `SW00001` igual a `"Ofimática"` y 4 filas con `bajalogica = 0`. Tipos de columna: `precio` → `REAL`, `existencia` → `INTEGER`, `bajalogica` → `SMALLINT`, `fechasalida` → `DATE` y los textos → `VARCHAR`. Coinciden con los casos que `AccesoDatos.convierteAVector` convierte a `Float`, `Long`, `Integer` y `Date`, que son los que esperan los casts de `Articulo` (riesgo R5). Se prueba a fondo en la tarea 2.11.
   - El contenedor se detuvo y se eliminó (`--rm`), y la contraseña temporal de `postgres` se borró.
+
+## D-012. Pruebas unitarias de los validadores con JUnit 5 (tarea 2.10)
+
+- **Qué había:** ninguna prueba. Hay 3 validadores de Faces (`modelo.validadores`) con identificadores `modelo.ValidarUsuarioNombre`, `modelo.ValidarUsuarioPsswd` y `modelo.ValidarFechaSalida`.
+- **Qué se hizo:**
+  - `org.junit.jupiter:junit-jupiter:5.14.5` en el `pom.xml` con alcance `test`. Es la última 5.x en Maven Central el 2026-12-15 y funciona con Java 8 o superior. Surefire 3.6.1, ya fijado en D-003, detecta la plataforma JUnit sin configuración.
+  - 3 clases en `src/test/java/modelo/validadores/`, en CRLF como el resto de los `.java`, con 38 casos:
+    - **`ValidarUsuarioNombreTest` (18 casos).** Acepta de 3 a 20 letras ASCII o dígitos (`admin`, `opp026`, `abc` y 20 caracteres). Rechaza la cadena vacía, 2 y 21 caracteres, espacios, acentos y `ñ`, `_`, `'`, `;`, `%` y `<`, con el mensaje exacto (`nombre incorrecto` / `Formato de nombre incorrecto y sólo se permiten números y letras`, `SEVERITY_ERROR`). Con `null` lanza `NullPointerException`.
+    - **`ValidarUsuarioPsswdTest` (14 casos).** Lo mismo con el rango de 6 a 12 caracteres y el mensaje `contraseña incorrecta`.
+    - **`ValidarFechaSalidaTest` (6 casos).** Documenta el comportamiento **actual, aunque sea incorrecto**. Acepta cualquier fecha (2012-05-20, 1012-03-24, 0001-01-01 y 9999-12-31) y **solo rechaza años de 5 dígitos** (10000-01-01), con `fecha incorrecta` / `La fecha no es correcta`. Con `null` lanza `NullPointerException`, y con un valor que no es `Date`, `ClassCastException`.
+    - Cada clase comprueba además que el identificador de `@FacesValidator` es el que usan las vistas.
+- **Por qué así:**
+  - Los validadores no usan el `FacesContext` ni el componente, así que se llaman directamente con `null`, sin servidor ni simulaciones (no hace falta Mockito). La API de `jakarta.jakartaee-web-api` 10.0.0 (alcance `provided`, que está en el classpath de pruebas) tiene código real: `FacesMessage` y `ValidatorException` funcionan fuera del contenedor.
+  - Los casos con `null` y con un tipo incorrecto documentan lo que pasa, pero desde las vistas no ocurren: todos los campos con validador tienen `required="true"` y la fecha pasa antes por `f:convertDateTime`. Tampoco cambia nada con Faces 4.0: `VALIDATE_EMPTY_FIELDS` está activado en GlassFish porque hay Bean Validation, pero un campo vacío y obligatorio falla antes en `required`.
+  - Las fechas se construyen con la zona horaria por omisión, la misma que usa el validador al formatear.
+- **Dato corregido durante la tarea:** `ValidarFechaSalida` solo se usa en el formulario de **cambio** (`articuloEdicion.xhtml:50-53`, `ope=='modificar'`), cuyo convertidor tiene el patrón `yyy-MM-dd`. El patrón `YYYY` del hallazgo F1 está en la baja (línea 100) y en el alta (línea 148), que no tienen validador.
+- **Alternativas descartadas:**
+  - JUnit 6.x (la versión `release` de Maven Central es 6.2.0-M1): `CLAUDE.md` pide JUnit 5.
+  - Simular el `FacesContext` con Mockito: no hace falta, y sería una dependencia más.
+  - Corregir `ValidarFechaSalida` para que valide algo útil: queda fuera de la fase 2 (decisión 1).
+- **Verificación:**
+  - JDK 17: `mvn -B clean verify` termina con exit 0, `Tests run: 38, Failures: 0, Errors: 0, Skipped: 0` y `BUILD SUCCESS`, y el WAR no contiene clases de JUnit ni de prueba.
+  - Las mismas 38 pruebas pasan con `-Duser.timezone=Pacific/Kiritimati` (UTC+14) y con `Pacific/Pago_Pago` (UTC−11), y con JDK 21 (`mvn clean verify`, exit 0).
+  - Control negativo: en una copia temporal con los validadores alterados (`{3,21}`, `{5,12}` y `[0-9]{4,5}`), fallan 3 de 38 pruebas, una por validador. La copia se borró.

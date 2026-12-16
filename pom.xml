@@ -35,6 +35,13 @@
             <version>42.7.15</version>
             <scope>runtime</scope>
         </dependency>
+        <!-- Pruebas unitarias (JUnit 5: api, params y motor). No va dentro del WAR. -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.14.5</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
