@@ -421,3 +421,116 @@ Corrección de un error del original (hallazgo S1, en la parte que usa la fase 3
   - **`AccesoDatosIT`:** se añadió `laConsultaPreparadaDevuelveLoMismoQueLaConcatenada`, que compara los valores y las clases columna a columna y comprueba que la inyección devuelve 0 filas.
   - **Control negativo:** en una copia con el `Articulo.java` anterior fallan las 3 pruebas nuevas de `ArticuloIT`. La primera versión de la prueba de inyección (`x' or '1'='1`) no fallaba con el código viejo, porque devolvía 4 filas y `buscar()` exige una; se cambió por una inyección que devuelve una sola fila.
   - **Despliegue** en GlassFish 7.1.1 con JDK 17: `herramientas/verificar_flujos.py` termina con código 0 (38 coinciden, 1 no alcanzable). La tabla `articulo` quedó restaurada e idéntica.
+
+## D-022. Consultas filtradas y paginadas del catálogo en `Articulo` (tarea 3.1)
+
+Funcionalidad nueva de la fase 3 (rama `feature/filtrado-paginacion`). En el `CHANGELOG.md` va en la versión v2.1, bajo "Agregado". El diseño lo aprobó el autor: filtro por nombre, marca y categoría, tamaño de página 2, 5 o 10 (5 por omisión) y el estado en parámetros GET.
+
+- **Qué se agregó en `Articulo.java`** (CRLF; `buscarTodos()` no cambia):
+  - **`contarFiltrados(nombre, marca, tipo)`:** `select count(*)::int from articulo where bajalogica = 0 [and nombre ilike ? escape '\'] [and marca …] [and tipo …]`. El `::int` hace que el driver lo informe como `INTEGER` (→ `Long` en `convierteAVector`) en lugar de `bigint` (→ `Double`).
+  - **`buscarPagina(nombre, marca, tipo, desplazamiento, límite)`:** las mismas columnas que `buscarTodos()`, con el mismo filtro, más `order by clave limit ? offset ?`.
+  - **Auxiliares:** `patronContiene(texto)` (paquete) envuelve el texto en `%…%` y escapa `\`, `%` y `_`. `condicionFiltro(...)` arma el `WHERE`: solo los campos con texto, sin espacios alrededor, y combinados con `AND`. `filasAArticulos(...)` hace la misma conversión que `buscarTodos()`.
+  - **Conexión:** los métodos nuevos abren y cierran su propio `AccesoDatos` con `try/finally`, sin usar el campo `oAD`.
+- **Por qué así:**
+  - Todo se resuelve en la base: el filtro va en el `WHERE` y la página en `LIMIT`/`OFFSET`, sin cargar todo en memoria (`CLAUDE.md`, fase 3).
+  - Solo varían fragmentos fijos del SQL y los valores van siempre como parámetros de `ejecutarConsultaPreparada` (D-021). El apóstrofo no necesita tratamiento especial.
+  - Ordenar por `clave`, la clave primaria, da un orden estable entre páginas.
+  - `ILIKE` con `%` y `_` escapados busca el texto tal cual, en cualquier parte del campo, sin distinguir mayúsculas.
+- **Limitación conocida:** la base está en LATIN1 con `LC_CTYPE 'C'` (`docs/03`), así que `ILIKE` solo iguala mayúsculas y minúsculas ASCII: `OFIMáTICA` encuentra `Ofimática`, pero `OFIMÁTICA` no. Se deja documentada y fijada en una prueba. Corregirla exigiría cambiar la configuración regional de la base o normalizar los textos, y queda fuera de alcance.
+- **Alternativas descartadas:**
+  - Filtrar en Java sobre `buscarTodos()`: no cumple el requisito de hacerlo en la base.
+  - `LIKE` con `lower()`: tiene la misma limitación de configuración regional y es más largo.
+  - Igualdad exacta en la categoría: obliga a escribir el valor completo y con el acento correcto.
+- **Pruebas:**
+  - **`ArticuloTest`** (unitaria, 3): escape de `%`, `_` y `\`; el apóstrofo y los acentos no se tocan.
+  - **`ArticuloIT`** (+10):
+    - Sin filtro (cuenta 4 y ordena por clave; también con `null`).
+    - Nombre sin distinguir mayúsculas y con espacios alrededor; marca; categoría.
+    - Combinación con `AND`; sin resultados (0 y arreglo vacío).
+    - Páginas de 2: primera, última, página parcial y página fuera de rango vacía y sin error.
+    - Solo artículos activos.
+    - `%` y `_` como caracteres, y `\`.
+    - Apóstrofo e intento de inyección; categoría con acento.
+    - La limitación de las mayúsculas acentuadas.
+- **Verificación (JDK 17):**
+  - `mvn -B clean verify` → 41 pruebas unitarias y 40 de integración, 0 fallos.
+  - **Control negativo:** en una copia sin el escape de `%` y `_`, falla la prueba unitaria. Saltando las unitarias, falla también `buscaPorcentajeYGuionBajoComoCaracteres` (el filtro `%` devolvía los 6 artículos en lugar de 1).
+  - **Corrección de una prueba durante la tarea:** el filtro por categoría `ofimática` devolvía 2 artículos porque la copia `PR00003` hereda la categoría de SW00001. La prueba esperaba 1 y era ella la que estaba mal.
+
+## D-023. `ConsultaArticulos` con filtro, página y tamaño (tarea 3.2)
+
+Funcionalidad nueva de la fase 3. En el `CHANGELOG.md` va en v2.1, bajo "Agregado".
+
+- **Qué había:** `ConsultaArticulos` (`oConsArticulos`, de petición) solo tenía `getLista()`, que llamaba a `buscarTodos()` una vez por petición y devolvía `null` si la base fallaba.
+- **Qué se cambió** (CRLF; mismo nombre EL y mismo ámbito):
+  - **Estado:** en `@PostConstruct` se leen los parámetros de la petición `nombre`, `marca`, `tipo`, `pagina` y `tam` (`ExternalContext.getRequestParameterMap()`, que incluye tanto el GET como el POST). No se guarda nada en la sesión.
+  - **Una consulta por petición:** `getLista()` y las demás propiedades consultan una sola vez (`contarFiltrados` y `buscarPagina` de la 3.1).
+  - **Reglas:**
+    - Tamaño 2, 5 o 10; 5 por omisión, también si el valor no es válido.
+    - Al menos una página aunque no haya resultados.
+    - Una página fuera de rango o no numérica se ajusta a la primera o a la última, sin error.
+    - El desplazamiento es `(página − 1) × tamaño`.
+  - **Propiedades para la vista:** filtros, `tamano`, `tamanos`, `pagina`, `total`, `totalPaginas`, `hayAnterior`, `haySiguiente`, `sinResultados` y `consultaCorrecta`.
+  - **Base caída:** si la base falla, la lista queda en `null` como en el original (C-05: tabla vacía, sin mensaje) y no se muestran ni el aviso de "sin resultados" ni el paginador.
+  - **Pruebas:** `nuevoArticulo()` (de paquete) permite sustituir el `Articulo` en las pruebas unitarias.
+- **Por qué el estado va en la petición:** el bean sigue siendo de petición y las URL del filtro y de cada página se pueden guardar como marcador. Leer también el POST resuelve los botones "Modificar" y "Eliminar" de cada fila: hacen *postback* del formulario `articulos` y Faces vuelve a evaluar la lista para saber qué fila se pulsó. Si el filtro y la página no viajaran en ese POST, la fila 1 apuntaría al primer artículo sin filtrar. En la 3.3, el formulario `articulos` llevará el filtro, la página y el tamaño como campos ocultos.
+- **Alternativas descartadas:**
+  - Bean de vista o de sesión: cambiaría el ámbito del original y el estado no se podría guardar en la URL.
+  - `f:viewParam`: necesita `f:metadata` en el cliente de la plantilla y un `ui:insert` nuevo en `plantilla.xhtml`, y aun así habría que reenviar los parámetros en el *postback*.
+- **Verificación (JDK 17):**
+  - `mvn -B clean verify` → 49 pruebas unitarias (8 nuevas en `ConsultaArticulosTest`, con un `Articulo` simulado) y 40 de integración, 0 fallos.
+  - **Desplegado en GlassFish 7.1.1:** `herramientas/verificar_flujos.py` termina con código 0 (38 coinciden, 1 no alcanzable). La vista todavía no cambia y el catálogo sigue mostrando los 4 artículos, ahora ordenados por clave, que es el mismo orden que daba la consulta sin `ORDER BY`.
+  - **Parámetros en la URL**, aunque aún no haya formulario: `?tam=2` → SW00001 y SW00002; `?tam=2&pagina=2` → SW00003 y SW00004; `?nombre=office` → SW00001; `?pagina=99&tam=2` → última página (SW00003 y SW00004).
+
+## D-024. Filtro, total y paginador en `consultarCatalogo.xhtml` (tarea 3.3)
+
+Funcionalidad nueva de la fase 3. En el `CHANGELOG.md` va en v2.1, bajo "Agregado".
+
+- **Qué se agregó** (la vista sigue en LF; la tabla de artículos y sus botones no cambian):
+  - **Formulario de filtro** `<form id="filtro" method="get">` en HTML plano, con `action` igual a `#{facesContext.externalContext.requestContextPath}/faces/consultarCatalogo.xhtml`, la misma expresión que ya usa `plantilla.xhtml`:
+    - Campos `nombre`, `marca` y `tipo`, con `maxlength` 50, 50 y 10 como las columnas.
+    - Lista `tam` con 2, 5 y 10, que marca el tamaño elegido.
+    - Botón "Filtrar". Como no envía `pagina`, cambiar el filtro vuelve a la página 1.
+    - Enlace "Quitar filtro" (`h:link` a `consultarCatalogo` sin parámetros).
+  - **Bloque `paginacion`**, que solo se dibuja si la consulta funcionó, para conservar C-05:
+    - "Artículos encontrados: N. Página x de y."
+    - "< Anterior" y "Siguiente >" con `h:link` y `f:param` (filtro, tamaño y página ±1), desactivados en los extremos (`disabled`, que Faces dibuja como `span`).
+    - "No hay artículos que coincidan con el filtro." cuando el total es 0.
+  - **Formulario `articulos`:** campos ocultos `nombre`, `marca`, `tipo`, `tam` y `pagina`, con los valores de la página dibujada (D-023).
+  - **Estilos:** se reutilizan las clases `fondo2`, `submit2` y `txt*`, `h:panelGrid` y la capa `left`. No se tocaron la plantilla ni `estilos.css`.
+- **Por qué un formulario GET en HTML plano:** un `h:form` siempre envía por POST a la misma vista. Con GET, la URL refleja el filtro y la página (se puede guardar y compartir) y el bean de petición lee el estado de la URL. Facelets escapa las expresiones de los atributos, así que lo que escribe el usuario se devuelve escapado.
+- **Alternativas descartadas:**
+  - `h:form` con `h:inputText` y una acción: el filtro no quedaría en la URL y haría falta estado en la sesión.
+  - `h:selectOneMenu` para el tamaño: necesita un `h:form`.
+  - Paginador numerado (1, 2, 3…): con "Anterior" y "Siguiente", el total y la página actual se cumple el requisito.
+- **Verificación (JDK 17 + GlassFish 7.1.1):**
+  - La vista es XML bien formado (`xmllint` con el DTD de Mojarra).
+  - `mvn -B clean verify` → 49 + 40 pruebas, 0 fallos. Desplegado con `asadmin deploy --force=true`.
+  - Respuestas observadas:
+    - Sin parámetros: 4 artículos, "Página 1 de 1", los dos enlaces desactivados.
+    - `?tam=2`: SW00001 y SW00002, "Siguiente" con `nombre=&marca=&tipo=&tam=2&pagina=2`.
+    - `?tam=2&pagina=2`: SW00003 y SW00004, "Anterior" con `pagina=1`.
+    - `?nombre=zzz`: 0 artículos y el mensaje.
+    - `?tipo=ofimática`, con la URL codificada en UTF-8: SW00001.
+    - `?nombre=<b>"x`: el campo devuelve `value="&lt;b&gt;&quot;x"`.
+    - `?tam=10`: el `select` marca el 10.
+  - **Postback en una página filtrada** (`nombre=windows&marca=micro&tam=2`): el formulario `articulos` lleva los campos ocultos con esos valores y "Modificar" en la fila 1 abre SW00002, el artículo de esa fila.
+  - **Matriz completa** con el script sin cambios: 37 coinciden, 1 no alcanzable y 1 difiere. C-01 exige "sin botones" y ahora encuentra el botón público "Filtrar"; es el cambio buscado, no una regresión. El script se ajusta en la 3.4, junto con los flujos nuevos del filtro.
+
+## D-025. Verificación desplegada del filtro y la paginación (tarea 3.4)
+
+- **Qué se hizo:**
+  - **Grupo F nuevo** en `herramientas/verificar_flujos.py`, con 10 flujos:
+    - Sin filtro; filtro por cada campo; combinación con `AND`; sin resultados.
+    - Recorrer las páginas; página fuera de rango y tamaño no permitido; cambiar el filtro vuelve a la página 1.
+    - `%`, `_`, `'`, inyección, `\` y acentos, más el escape de HTML.
+    - Solo artículos activos.
+    - Permisos y *postback* con filtro.
+  - Los flujos F envían el formulario GET como el navegador (sus cuatro campos, sin `pagina`) y siguen los enlaces del paginador.
+  - **Resultados:** en `docs/02-verificacion.md`, apartado 7. La ejecución 5 (todos los grupos) dio 48 coinciden, 0 difieren y 1 no alcanzable.
+- **Ajustes del script:**
+  - **C-01:** "sin botones" mira solo el formulario `articulos`. El formulario de filtro es público y tiene su botón "Filtrar" por diseño (D-024).
+  - **Restauración tras los flujos E:** la tabla `articulo` se restaura en cuanto terminan, antes de A y F. En la primera ejecución se restauraba al final y F-01, F-05, F-06 y F-09 vieron los cambios de E-02 (alta de `PRU0001`) y E-15 (baja de SW00004). Era un fallo del script, no de la aplicación: los F con filtro no se vieron afectados, y con la restauración en su sitio los 10 coinciden.
+  - **F-09:** da de baja SW00002 de forma temporal con `psql` y lo restaura en un `finally`, como C-02.
+- **Observación:** tras la ejecución, la tabla `articulo` tiene los mismos datos que al principio (volcado ordenado con el mismo md5), pero otro orden físico por el `UPDATE` de F-09. `buscarTodos()` no tiene `ORDER BY` y habría devuelto otro orden; el catálogo ya no depende de eso porque `buscarPagina()` ordena por clave.
+- **No ejecutado en esta tarea:** C-05 y L-09 con la base caída, porque exige detener PostgreSQL. Quedan cubiertos por la prueba unitaria `conLaBaseCaidaLaListaEsNullYNoSeMuestraElAviso` y por el `rendered` del bloque de paginación. Si el autor lo pide, se repiten con `--base-caida`.

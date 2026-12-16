@@ -14,7 +14,57 @@
                 <p><h:outputText value="&nbsp;"/></p>
                 <p><br/><br/></p>
                 <div style="height:8px"></div>
+                <!-- Filtro y paginación (fase 3): el estado viaja en la URL (nombre, marca, tipo, pagina, tam). -->
+                <form id="filtro" method="get" action="#{facesContext.externalContext.requestContextPath}/faces/consultarCatalogo.xhtml">
+                    <h:panelGrid columns="5">
+                        <h:outputText value="Nombre:"/>
+                        <h:outputText value="Marca:"/>
+                        <h:outputText value="Categor&iacute;a:"/>
+                        <h:outputText value="Por p&aacute;gina:"/>
+                        <h:outputText value=""/>
+                        <input class="fondo2" type="text" name="nombre" maxlength="50" value="#{oConsArticulos.filtroNombre}"/>
+                        <input class="fondo2" type="text" name="marca" maxlength="50" value="#{oConsArticulos.filtroMarca}"/>
+                        <input class="fondo2" type="text" name="tipo" maxlength="10" value="#{oConsArticulos.filtroTipo}"/>
+                        <select class="fondo2" name="tam">
+                            <c:forEach items="#{oConsArticulos.tamanos}" var="t">
+                                <c:choose>
+                                    <c:when test="#{t == oConsArticulos.tamano}"><option value="#{t}" selected="selected">#{t}</option></c:when>
+                                    <c:otherwise><option value="#{t}">#{t}</option></c:otherwise>
+                                </c:choose>
+                            </c:forEach>
+                        </select>
+                        <input class="submit2" type="submit" value="Filtrar"/>
+                    </h:panelGrid>
+                </form>
+                <h:link value="Quitar filtro" outcome="consultarCatalogo"/>
+                <h:panelGroup id="paginacion" layout="block" rendered="#{oConsArticulos.consultaCorrecta}">
+                    <p><h:outputText class="txtTotal" value="Art&iacute;culos encontrados: #{oConsArticulos.total}. P&aacute;gina #{oConsArticulos.pagina} de #{oConsArticulos.totalPaginas}."/></p>
+                    <p>
+                        <h:link value="&lt; Anterior" outcome="consultarCatalogo" disabled="#{!oConsArticulos.hayAnterior}">
+                            <f:param name="nombre" value="#{oConsArticulos.filtroNombre}"/>
+                            <f:param name="marca" value="#{oConsArticulos.filtroMarca}"/>
+                            <f:param name="tipo" value="#{oConsArticulos.filtroTipo}"/>
+                            <f:param name="tam" value="#{oConsArticulos.tamano}"/>
+                            <f:param name="pagina" value="#{oConsArticulos.pagina - 1}"/>
+                        </h:link>
+                        <h:outputText value=" | "/>
+                        <h:link value="Siguiente &gt;" outcome="consultarCatalogo" disabled="#{!oConsArticulos.haySiguiente}">
+                            <f:param name="nombre" value="#{oConsArticulos.filtroNombre}"/>
+                            <f:param name="marca" value="#{oConsArticulos.filtroMarca}"/>
+                            <f:param name="tipo" value="#{oConsArticulos.filtroTipo}"/>
+                            <f:param name="tam" value="#{oConsArticulos.tamano}"/>
+                            <f:param name="pagina" value="#{oConsArticulos.pagina + 1}"/>
+                        </h:link>
+                    </p>
+                    <p><h:outputText class="txtSinResultados" value="No hay art&iacute;culos que coincidan con el filtro." rendered="#{oConsArticulos.sinResultados}"/></p>
+                </h:panelGroup>
                 <h:form id="articulos">
+                    <!-- El postback de Modificar/Eliminar debe ver la misma página que se dibujó. -->
+                    <input type="hidden" name="nombre" value="#{oConsArticulos.filtroNombre}"/>
+                    <input type="hidden" name="marca" value="#{oConsArticulos.filtroMarca}"/>
+                    <input type="hidden" name="tipo" value="#{oConsArticulos.filtroTipo}"/>
+                    <input type="hidden" name="tam" value="#{oConsArticulos.tamano}"/>
+                    <input type="hidden" name="pagina" value="#{oConsArticulos.pagina}"/>
                     <h:dataTable value="#{oConsArticulos.lista}" var="oArt" border="1" width="650px" styleClass="tablaCreada">
                         <h:column>
                             <h:panelGrid columns="1" width="650px" columnClasses="articulo">

@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
  */
 class ArticuloIT {
 
+    private static final String[] CLAVES_SCRIPT = {"SW00001", "SW00002", "SW00003", "SW00004"};
+
     @BeforeAll
     static void base() throws Exception {
         assumeTrue(BaseDatosPrueba.hayDocker(), "Docker no disponible: se omiten las pruebas de integración");
@@ -234,5 +236,102 @@ class ArticuloIT {
         Articulo a = new Articulo();
         a.setClave("NOEXIST");
         assertEquals(0, a.eliminar());
+    }
+
+    // ---- filtro y paginación del catálogo (fase 3) ----
+
+    private static String[] claves(Articulo[] arts) {
+        return Arrays.stream(arts).map(Articulo::getClave).toArray(String[]::new);
+    }
+
+    /** Copia SW00001 con otra clave y otro nombre, para probar caracteres especiales. */
+    private static void copiaConNombre(String clave, String nombre) throws Exception {
+        BaseDatosPrueba.ejecutar("insert into articulo select '" + clave + "', '" + nombre.replace("'", "''")
+                + "', marca, fechasalida, tipo, precio, existencia, requisitoshw, requisitossw, descripcion, imagen,"
+                + " bajalogica from articulo where clave = 'SW00001'");
+    }
+
+    @Test
+    void sinFiltroCuentaYOrdenaPorClave() throws Exception {
+        Articulo a = new Articulo();
+        assertEquals(4, a.contarFiltrados("", "", ""));
+        assertEquals(4, a.contarFiltrados(null, null, null));
+        assertArrayEquals(CLAVES_SCRIPT, claves(a.buscarPagina("", "", "", 0, 10)));
+    }
+
+    @Test
+    void filtraPorNombreSinDistinguirMayusculasNiEspaciosAlrededor() throws Exception {
+        Articulo a = new Articulo();
+        assertEquals(1, a.contarFiltrados("office", "", ""));
+        assertArrayEquals(new String[] {"SW00001"}, claves(a.buscarPagina("  OFFICE ", "", "", 0, 10)));
+    }
+
+    @Test
+    void filtraPorMarcaYPorCategoria() throws Exception {
+        Articulo a = new Articulo();
+        assertArrayEquals(new String[] {"SW00001", "SW00002"}, claves(a.buscarPagina("", "micro", "", 0, 10)));
+        assertArrayEquals(new String[] {"SW00003"}, claves(a.buscarPagina("", "", "desarrollo", 0, 10)));
+    }
+
+    @Test
+    void combinaLosFiltrosConAnd() throws Exception {
+        Articulo a = new Articulo();
+        assertArrayEquals(new String[] {"SW00002"}, claves(a.buscarPagina("windows", "microsoft", "", 0, 10)));
+        assertEquals(0, a.contarFiltrados("windows", "microsoft", "ofim"));
+    }
+
+    @Test
+    void sinResultadosDevuelveCeroYUnArregloVacio() throws Exception {
+        Articulo a = new Articulo();
+        assertEquals(0, a.contarFiltrados("zzz", "", ""));
+        assertEquals(0, a.buscarPagina("zzz", "", "", 0, 10).length);
+    }
+
+    @Test
+    void paginaConLimitYOffset() throws Exception {
+        Articulo a = new Articulo();
+        assertArrayEquals(new String[] {"SW00001", "SW00002"}, claves(a.buscarPagina("", "", "", 0, 2)));
+        assertArrayEquals(new String[] {"SW00003", "SW00004"}, claves(a.buscarPagina("", "", "", 2, 2)));
+        assertArrayEquals(new String[] {"SW00004"}, claves(a.buscarPagina("", "", "", 3, 2)));
+        assertEquals(0, a.buscarPagina("", "", "", 4, 2).length); // fuera de rango: vacío, sin error
+    }
+
+    @Test
+    void soloCuentaYMuestraArticulosActivos() throws Exception {
+        BaseDatosPrueba.ejecutar("update articulo set bajalogica = 1 where clave = 'SW00002'");
+        Articulo a = new Articulo();
+        assertEquals(3, a.contarFiltrados("", "", ""));
+        assertEquals(0, a.contarFiltrados("windows", "", ""));
+        assertArrayEquals(new String[] {"SW00001", "SW00003", "SW00004"}, claves(a.buscarPagina("", "", "", 0, 10)));
+    }
+
+    @Test
+    void buscaPorcentajeYGuionBajoComoCaracteres() throws Exception {
+        copiaConNombre("PR00001", "Rebaja 50% off");
+        copiaConNombre("PR00002", "Plan a_b");
+        Articulo a = new Articulo();
+        // Sin escape, "%" y "_" coincidirían con todos los artículos.
+        assertArrayEquals(new String[] {"PR00001"}, claves(a.buscarPagina("%", "", "", 0, 10)));
+        assertArrayEquals(new String[] {"PR00002"}, claves(a.buscarPagina("_", "", "", 0, 10)));
+        assertEquals(0, a.contarFiltrados("\\", "", ""));
+    }
+
+    @Test
+    void buscaApostrofoYTextoConAcentos() throws Exception {
+        copiaConNombre("PR00003", "Manual O'Reilly");
+        Articulo a = new Articulo();
+        assertArrayEquals(new String[] {"PR00003"}, claves(a.buscarPagina("o'reilly", "", "", 0, 10)));
+        assertEquals(0, a.contarFiltrados("x' or '1'='1", "", ""));
+        // PR00003 es copia de SW00001: también es de la categoría "Ofimática".
+        assertArrayEquals(new String[] {"PR00003", "SW00001"}, claves(a.buscarPagina("", "", "ofimática", 0, 10)));
+    }
+
+    @Test
+    void lasMayusculasAcentuadasNoSeIgualan() throws Exception {
+        // Limitación conocida: base LATIN1 con LC_CTYPE 'C' (docs/03). ILIKE solo iguala
+        // mayúsculas y minúsculas ASCII, así que "Á" no coincide con "á".
+        Articulo a = new Articulo();
+        assertEquals(1, a.contarFiltrados("", "", "OFIMáTICA"));
+        assertEquals(0, a.contarFiltrados("", "", "OFIMÁTICA"));
     }
 }

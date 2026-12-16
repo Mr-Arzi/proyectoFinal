@@ -2,7 +2,7 @@
 """Recorre la matriz de flujos de docs/01-diagnostico.md (sección 10) contra un despliegue real.
 
 Uso:
-    python3 herramientas/verificar_flujos.py [--base URL] [--grupos N,C,L,O,E,A] [--registro server.log]
+    python3 herramientas/verificar_flujos.py [--base URL] [--grupos N,C,L,O,E,A,F] [--registro server.log]
     python3 herramientas/verificar_flujos.py --base-caida [--registro server.log]   (C-05 y L-09)
 
 Solo usa la biblioteca estándar de Python 3. Cada flujo actúa como un navegador: pide la
@@ -345,7 +345,9 @@ def c01(base):
     r, n = Resultado(), Navegador(base)
     p = n.get("faces/consultarCatalogo.xhtml")
     claves, fila, fechas = revisar_catalogo(r, p, n)
-    botones = [b[1] for f in p.formularios for b in f["botones"]]
+    # Desde la v2.1 el formulario público de filtro tiene el botón "Filtrar"; los botones de la
+    # tabla (formulario "articulos") siguen sin aparecer sin sesión.
+    botones = [b[1] for f in p.formularios if f["id"] == "articulos" for b in f["botones"]]
     r.exigir(botones == [], f"botones {botones}")
     r.exigir("aún no sale" not in p.texto, "leyenda de fecha futura")
     precios = {c: fila[c][3] for c in claves}
@@ -854,6 +856,174 @@ FLUJOS = {
     "E-09": e09, "E-10": e10, "E-11": e11, "E-12": e12, "E-13": e13, "E-14": e14, "E-15": e15, "E-16": e16,
     "A-01": a01, "A-02": a02, "A-03": a03, "A-04": a04, "A-05": a05, "A-06": a06,
 }
+# ---------------------------------------------------------------- flujos F (filtro y paginación, v2.1)
+
+def estado_catalogo(p):
+    """Lo que muestra el catálogo: claves, total, página, enlaces activos y mensaje."""
+    m = re.search(r'class="txtTotal">Artículos encontrados: (\d+)\. Página (\d+) de (\d+)\.', html.unescape(p.cuerpo))
+    activos = {e["texto"].strip(): sin_sesion(html.unescape(e["href"])) for e in p.enlaces
+               if e["texto"].strip() in ("< Anterior", "Siguiente >")}
+    return {"claves": p.con_clase("txtClave"), "total": int(m.group(1)) if m else None,
+            "pagina": int(m.group(2)) if m else None, "paginas": int(m.group(3)) if m else None,
+            "anterior": activos.get("< Anterior"), "siguiente": activos.get("Siguiente >"),
+            "sin_resultados": "No hay artículos que coincidan con el filtro." in p.texto,
+            "mensajes": p.mensajes_visibles(), "estado": p.estado}
+
+
+def filtrar(n, p, nombre="", marca="", tipo="", tam="5"):
+    """Envía el formulario GET "filtro" como el navegador: sus cuatro campos, sin "pagina"."""
+    m = re.search(r'<form id="filtro" method="get" action="([^"]*)"', p.cuerpo)
+    datos = urllib.parse.urlencode({"nombre": nombre, "marca": marca, "tipo": tipo, "tam": tam})
+    return n.get(sin_sesion(html.unescape(m.group(1))) + "?" + datos)
+
+
+def catalogo_esperado(r, e, claves, total, pagina, paginas, anterior, siguiente, sin_resultados=False):
+    r.exigir(e["estado"] == 200 and e["mensajes"] == [], f"estado {e['estado']}, mensajes {e['mensajes']}")
+    r.exigir(e["claves"] == claves, f"claves {e['claves']}")
+    r.exigir((e["total"], e["pagina"], e["paginas"]) == (total, pagina, paginas),
+             f"total/página {e['total']} {e['pagina']}/{e['paginas']}")
+    r.exigir((e["anterior"] is not None, e["siguiente"] is not None) == (anterior, siguiente),
+             f"enlaces anterior={e['anterior']} siguiente={e['siguiente']}")
+    r.exigir(e["sin_resultados"] == sin_resultados, f"mensaje sin resultados {e['sin_resultados']}")
+
+
+def describe(e):
+    return (f"{e['claves'] or 'ninguno'}; \"Artículos encontrados: {e['total']}. Página {e['pagina']} de "
+            f"{e['paginas']}\"; Anterior {'activo' if e['anterior'] else 'desactivado'}, Siguiente "
+            f"{'activo' if e['siguiente'] else 'desactivado'}" + ("; \"No hay artículos que coincidan\"" if e["sin_resultados"] else ""))
+
+
+def f01(base):
+    r, n = Resultado(), Navegador(base)
+    e = estado_catalogo(n.get("faces/consultarCatalogo.xhtml"))
+    catalogo_esperado(r, e, CLAVES_SCRIPT, 4, 1, 1, False, False)
+    r.nota("sin filtro, tamaño 5 por omisión → " + describe(e) + "; orden por clave")
+    return r
+
+
+def f02(base):
+    r, n = Resultado(), Navegador(base)
+    p = n.get("faces/consultarCatalogo.xhtml")
+    e = estado_catalogo(filtrar(n, p, nombre="OFFICE"))
+    catalogo_esperado(r, e, ["SW00001"], 1, 1, 1, False, False)
+    e2 = estado_catalogo(filtrar(n, p, marca="micro"))
+    catalogo_esperado(r, e2, ["SW00001", "SW00002"], 2, 1, 1, False, False)
+    e3 = estado_catalogo(filtrar(n, p, tipo="desarrollo"))
+    catalogo_esperado(r, e3, ["SW00003"], 1, 1, 1, False, False)
+    r.nota(f"formulario: nombre \"OFFICE\" → {e['claves']}; marca \"micro\" → {e2['claves']}; categoría "
+           f"\"desarrollo\" → {e3['claves']} (contiene, sin distinguir mayúsculas)")
+    return r
+
+
+def f03(base):
+    r, n = Resultado(), Navegador(base)
+    p = n.get("faces/consultarCatalogo.xhtml")
+    e = estado_catalogo(filtrar(n, p, nombre="windows", marca="microsoft"))
+    catalogo_esperado(r, e, ["SW00002"], 1, 1, 1, False, False)
+    e2 = estado_catalogo(filtrar(n, p, nombre="windows", marca="autodesk"))
+    catalogo_esperado(r, e2, [], 0, 1, 1, False, False, sin_resultados=True)
+    r.nota(f"nombre \"windows\" + marca \"microsoft\" → {e['claves']}; nombre \"windows\" + marca \"autodesk\" → "
+           f"ninguno (los filtros se combinan con AND)")
+    return r
+
+
+def f04(base):
+    r, n = Resultado(), Navegador(base)
+    e = estado_catalogo(filtrar(n, n.get("faces/consultarCatalogo.xhtml"), nombre="zzz"))
+    catalogo_esperado(r, e, [], 0, 1, 1, False, False, sin_resultados=True)
+    r.nota("nombre \"zzz\" → " + describe(e))
+    return r
+
+
+def f05(base):
+    r, n = Resultado(), Navegador(base)
+    e1 = estado_catalogo(filtrar(n, n.get("faces/consultarCatalogo.xhtml"), tam="2"))
+    catalogo_esperado(r, e1, ["SW00001", "SW00002"], 4, 1, 2, False, True)
+    e2 = estado_catalogo(n.get(e1["siguiente"]))
+    catalogo_esperado(r, e2, ["SW00003", "SW00004"], 4, 2, 2, True, False)
+    e3 = estado_catalogo(n.get(e2["anterior"]))
+    catalogo_esperado(r, e3, ["SW00001", "SW00002"], 4, 1, 2, False, True)
+    r.nota(f"tamaño 2: primera página {e1['claves']} (solo Siguiente); Siguiente → última {e2['claves']} (solo "
+           f"Anterior); Anterior → {e3['claves']}")
+    return r
+
+
+def f06(base):
+    r, n = Resultado(), Navegador(base)
+    e1 = estado_catalogo(n.get("faces/consultarCatalogo.xhtml?tam=2&pagina=99"))
+    catalogo_esperado(r, e1, ["SW00003", "SW00004"], 4, 2, 2, True, False)
+    e2 = estado_catalogo(n.get("faces/consultarCatalogo.xhtml?tam=2&pagina=abc"))
+    catalogo_esperado(r, e2, ["SW00001", "SW00002"], 4, 1, 2, False, True)
+    e3 = estado_catalogo(n.get("faces/consultarCatalogo.xhtml?tam=3"))
+    catalogo_esperado(r, e3, CLAVES_SCRIPT, 4, 1, 1, False, False)
+    r.nota(f"?pagina=99 → página {e1['pagina']} (última); ?pagina=abc → página {e2['pagina']}; ?tam=3 (no "
+           f"permitido) → tamaño 5; sin errores ni mensajes")
+    return r
+
+
+def f07(base):
+    r, n = Resultado(), Navegador(base)
+    p = n.get("faces/consultarCatalogo.xhtml?tam=2&pagina=2")
+    e = estado_catalogo(filtrar(n, p, marca="micro", tam="2"))
+    catalogo_esperado(r, e, ["SW00001", "SW00002"], 2, 1, 1, False, False)
+    r.nota("desde la página 2 (tamaño 2), filtrar por marca \"micro\" → página 1 (el formulario no envía \"pagina\")")
+    return r
+
+
+def f08(base):
+    r, n = Resultado(), Navegador(base)
+    p = n.get("faces/consultarCatalogo.xhtml")
+    vistos = {}
+    for texto in ("%", "_", "'", "x' or '1'='1", "\\"):
+        e = estado_catalogo(filtrar(n, p, nombre=texto))
+        catalogo_esperado(r, e, [], 0, 1, 1, False, False, sin_resultados=True)
+        vistos[texto] = e["total"]
+    e = estado_catalogo(filtrar(n, p, tipo="ofimática"))
+    catalogo_esperado(r, e, ["SW00001"], 1, 1, 1, False, False)
+    m = re.search(r'name="nombre"[^>]*value="([^"]*)"', filtrar(n, p, nombre='<b>"x').cuerpo)
+    r.exigir(m and m.group(1) == "&lt;b&gt;&quot;x", f"campo nombre {m.group(1) if m else None}")
+    r.nota(f"nombre % _ ' x' or '1'='1 \\ → 0 resultados cada uno, sin error (se buscan tal cual: ningún nombre "
+           f"los contiene); categoría \"ofimática\" → {e['claves']}; <b>\"x vuelve escapado en el campo")
+    return r
+
+
+def f09(base):
+    r, n = Resultado(), Navegador(base)
+    original = psql("select bajalogica from articulo where clave = 'SW00002'")
+    try:
+        psql("update articulo set bajalogica = 1 where clave = 'SW00002'")
+        e = estado_catalogo(n.get("faces/consultarCatalogo.xhtml?tam=2"))
+        catalogo_esperado(r, e, ["SW00001", "SW00003"], 3, 1, 2, False, True)
+        e2 = estado_catalogo(filtrar(n, n.get("faces/consultarCatalogo.xhtml"), nombre="windows"))
+        catalogo_esperado(r, e2, [], 0, 1, 1, False, False, sin_resultados=True)
+    finally:
+        psql(f"update articulo set bajalogica = {original} where clave = 'SW00002'")
+    r.exigir(psql("select bajalogica from articulo where clave = 'SW00002'") == original, "no restaurado")
+    r.nota(f"con SW00002 dado de baja (cambio temporal, restaurado a {original}): total 3, primera página de 2 → "
+           f"{e['claves']}; nombre \"windows\" → ninguno")
+    return r
+
+
+def f10(base):
+    r = Resultado()
+    anonimo = Navegador(base)
+    p = anonimo.get("faces/consultarCatalogo.xhtml?nombre=windows")
+    r.exigir([b for f in p.formularios if f["id"] == "articulos" for b in f["botones"]] == [], "botones sin sesión")
+    n = admin(base)
+    q = n.get("faces/consultarCatalogo.xhtml?nombre=windows&marca=micro&tam=2")
+    f = next(x for x in q.formularios if x["id"] == "articulos")
+    ocultos = {c["nombre"]: c["valor"] for c in f["campos"] if c["tipo"] == "hidden" and c["nombre"] in
+               ("nombre", "marca", "tipo", "tam", "pagina")}
+    r.exigir(ocultos == {"nombre": "windows", "marca": "micro", "tipo": "", "tam": "2", "pagina": "1"}, f"ocultos {ocultos}")
+    abierto = campos(n.enviar(q, f, boton=[b for b in f["botones"] if b[1] == "Modificar"][0]))["txtClave"]["valor"]
+    r.exigir(abierto == "SW00002", f"Modificar abre {abierto}")
+    r.nota(f"sin sesión, con filtro: sin botones de edición; admin con filtro (nombre windows, marca micro): "
+           f"Modificar en la fila 1 abre {abierto} (los campos ocultos llevan el filtro en el postback)")
+    return r
+
+
+FLUJOS.update({"F-01": f01, "F-02": f02, "F-03": f03, "F-04": f04, "F-05": f05, "F-06": f06, "F-07": f07,
+               "F-08": f08, "F-09": f09, "F-10": f10})
 FLUJOS_BASE_CAIDA = {"C-05": c05, "L-09": l09}
 
 
@@ -885,7 +1055,7 @@ def main():
     import tempfile
     a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     a.add_argument("--base", default="http://localhost:8080/proyectoUII")
-    a.add_argument("--grupos", default="N,C,L,O,E,A", help="letras de los flujos a ejecutar, separadas por comas")
+    a.add_argument("--grupos", default="N,C,L,O,E,A,F", help="letras de los flujos a ejecutar, separadas por comas")
     a.add_argument("--registro", help="server.log de GlassFish, para comprobar las trazas de la aplicación")
     a.add_argument("--base-caida", action="store_true", help="ejecutar solo C-05 y L-09 (PostgreSQL detenido)")
     args = a.parse_args()
@@ -905,8 +1075,15 @@ def main():
             sys.exit(f"La tabla articulo no está en el estado de llenado.sql (artículos|bajas = {inicial})")
         respaldo = tempfile.NamedTemporaryFile(prefix="articulo-", suffix=".copy", delete=False).name
         respaldar_articulos(respaldo)
+    # Los flujos E escriben en la base: la tabla se restaura en cuanto terminan, antes de A y F,
+    # que necesitan los datos de llenado.sql.
+    antes_e = {k: v for k, v in flujos.items() if k[0] in "NCLO"}
+    de_e = {k: v for k, v in flujos.items() if k[0] == "E"}
+    despues_e = {k: v for k, v in flujos.items() if k[0] in "AF"}
+    restauracion = None
+    difieren = ejecutar(antes_e, args.base)
     try:
-        difieren = ejecutar(flujos, args.base)
+        difieren += ejecutar(de_e, args.base)
     finally:
         if respaldo:
             restaurar_articulos(respaldo)
@@ -915,9 +1092,12 @@ def main():
             igual = sorted(open(respaldo, "rb").read().splitlines()) == sorted(open(comprobacion, "rb").read().splitlines())
             os.remove(comprobacion)
             os.remove(respaldo)
-            print(f"\nTabla articulo restaurada tras los flujos E: {'idéntica a la copia previa' if igual else 'DISTINTA'}")
+            restauracion = "idéntica a la copia previa" if igual else "DISTINTA"
             if not igual:
                 difieren += 1
+    difieren += ejecutar(despues_e, args.base)
+    if restauracion:
+        print(f"\nTabla articulo restaurada al terminar los flujos E (antes de A y F): {restauracion}")
     sys.exit(1 if difieren else 0)
 
 
